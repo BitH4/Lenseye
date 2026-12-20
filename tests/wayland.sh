@@ -10,7 +10,12 @@ if [[ ${1:-} != --isolated ]]; then
     export WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 GSK_RENDERER=cairo GTK_A11Y=none GIO_USE_VFS=local
     unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
     mkdir -m700 "$XDG_RUNTIME_DIR"
-    trap 'rm -rf --one-file-system "$HOME"' EXIT
+    cleanup() {
+        # El portal de documentos desmonta su sistema FUSE al perder el bus.
+        timeout 5 bash -c 'while mountpoint -q "$XDG_RUNTIME_DIR/doc"; do sleep .1; done'
+        rm -rf --one-file-system "$HOME"
+    }
+    trap cleanup EXIT
     dbus-run-session -- bash "$0" --isolated
     exit
 fi
