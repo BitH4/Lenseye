@@ -89,3 +89,22 @@ done
 "$bin" stop
 sleep .3
 [[ $("$bin" status) == inactivo ]]
+# Sin residente ni gestor de portapapeles, el dueño debe servir CLIPBOARD
+# hasta que otra aplicación lo sustituya, conservando PRIMARY.
+printf 'primary-sentinel' | xclip -selection primary
+"$bin" open "$XDG_CONFIG_HOME/sample.png" &
+owner=$!
+ready
+xdotool key ctrl+a Return
+check 'Hola mundo Hello world'
+[[ $(xclip -selection primary -out) == primary-sentinel ]]
+[[ $("$bin" status) == portapapeles ]]
+xterm -T Paste -xrm 'XTerm*VT100.Translations: #override Ctrl <Key>v: insert-selection(CLIPBOARD)' \
+    -e sh -c 'IFS= read -r value; [ "$value" = "Hola mundo Hello world" ] && touch "$XDG_CONFIG_HOME/pasted"' &
+timeout 5 xdotool search --sync --onlyvisible --name '^Paste$' >/dev/null
+sleep .3
+xdotool key ctrl+v Return
+timeout 5 bash -c 'until [[ -e "$XDG_CONFIG_HOME/pasted" ]]; do sleep .1; done'
+printf 'replacement' | xclip -selection clipboard
+timeout 5 tail --pid="$owner" -f /dev/null
+wait "$owner"
