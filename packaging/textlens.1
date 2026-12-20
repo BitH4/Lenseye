@@ -1,0 +1,144 @@
+.TH TEXTLENS 1 "2026-12" "TextLens 0.1" "Aplicaciones de escritorio"
+.SH NOMBRE
+textlens \- seleccionar y copiar texto visible mediante reconocimiento local
+.SH SINOPSIS
+.B textlens
+.RI [ capture " [opciones] | " open " imagen [opciones] | " daemon " | " status " | " stop ]
+.br
+.B textlens
+.RI "doctor [\-\-json] | config [\-\-init] | benchmark [\-\-capture]"
+.SH DESCRIPCIÓN
+Captura una imagen estática antes de presentar la ventana GTK4.
+La textura y el trabajo OCR comparten los píxeles, pero no el estado de GTK.
+Un hilo procesa las imágenes con Tesseract 5 y Leptonica.
+La selección usa el orden de los bloques y las cajas de símbolos o palabras.
+La tecla Esc cancela la sesión. Una segunda activación presenta la ventana existente.
+.SH OPCIONES
+.TP
+.B capture
+Captura el monitor del puntero en X11. Es el comando predeterminado.
+En Wayland el portal elige la fuente con autorización del compositor.
+.TP
+.B \-\-monitor N
+Elige el monitor RandR de índice N, desde cero. Solo X11.
+.TP
+.B \-\-region
+Arrastra un rectángulo para limitar el reconocimiento.
+.TP
+.B \-\-quick
+Reconoce la región, copia su texto y cierra. Si está vacía, no altera el portapapeles.
+.TP
+.B \-\-language spa+eng
+Elige modelos instalados, separados por +. Consulta las opciones con doctor.
+.TP
+.B \-\-profile fast|balanced|accurate|code
+Los perfiles ajustan el escalado y la segmentación. Para terminales, selecciona
+una región con el perfil code. Verifica los símbolos antes de usar el texto.
+.TP
+.B open imagen
+Abre un PNG, JPEG, BMP, WebP o TIFF local. Acepta las mismas opciones de OCR.
+.TP
+.B daemon
+Mantiene el modelo preparado y solicita atajos globales sin analizar la pantalla.
+Necesita el bus de sesión para compartir la instancia con otras invocaciones.
+.TP
+.B status, stop
+Consulta el estado o termina la instancia, incluido el propietario del portapapeles.
+.TP
+.B doctor [\-\-json]
+Comprueba configuración, bibliotecas, idiomas, pantallas y portales.
+La presencia del socket PipeWire no garantiza permiso de captura.
+.TP
+.B benchmark [\-\-capture]
+Mide reconocimiento, CPU y memoria con texto sintético en memoria.
+Con \-\-capture utiliza una captura real. No imprime el texto.
+.SH INTERACCIÓN
+Arrastra para seleccionar. Doble clic: palabra. Triple clic: línea.
+Mayús+clic o Mayús+flechas extienden la selección. Alt+arrastre selecciona
+un rectángulo si el gestor de ventanas no consume la combinación.
+Ctrl+A selecciona todo. Ctrl+C copia; Ctrl+Mayús+C copia sin unir líneas.
+Intro copia y cierra. Ctrl+F busca, Intro y Mayús+Intro recorren resultados.
+Ctrl+E edita; Ctrl+Intro confirma la edición. R vuelve a reconocer una región.
+Q muestra el primer QR o código de barras legible para revisarlo antes de copiar.
+Clic derecho: formatos, acciones de copia, edición y búsqueda. F1 muestra ayuda.
+.SH CONFIGURACIÓN
+.B textlens config
+muestra los valores efectivos.
+.B textlens config \-\-init
+crea $XDG_CONFIG_HOME/textlens/config.toml (por defecto ~/.config/textlens/config.toml)
+sin reemplazar un archivo existente. Reinicia el residente tras cambiar atajos.
+.PP
+En [ocr], languages es una lista de modelos, por ejemplo ["spa","eng"].
+preprocessing acepta auto, grayscale, invert, adaptive o denoise.
+En [selection], copy_format acepta raw, smart, single_line, code o table.
+En [capture], monitor admite "cursor", "desktop" o un índice entre comillas.
+prefer_shared_memory solicita MIT-SHM 1.2 con alternativa GetImage.
+En [general], close_after_copy controla el cierre y resident habilita el residente.
+strict_privacy es verdadero por defecto; ambas rutas se mantienen en memoria
+incluso si se desactiva.
+.PP
+[keys] configura teclas locales usando nombres GDK y Ctrl, Alt, Super o Shift.
+[shortcuts] define capture, region y quick_copy: Super+Shift+T, R y C,
+respectivamente. Una cadena vacía deshabilita un registro global.
+Si el escritorio reserva la combinación, asigna el comando directamente;
+por ejemplo en Sway: bindsym $mod+Shift+t exec textlens capture.
+.SH INSTALACIÓN EN DEBIAN 13
+Se requiere Rust estable 1.92 o posterior con Cargo. Desde la raíz del código:
+.nf
+sudo sh packaging/debian/dependencies.sh build
+sudo sh packaging/debian/dependencies.sh runtime
+cargo build \-\-locked \-\-workspace \-\-release
+sh packaging/debian/build.sh
+sudo apt install ./target/debian/textlens_0.1.0_amd64.deb
+.fi
+El script de dependencias separa compilación, ejecución y pruebas (test).
+Para Wayland instala PipeWire, WirePlumber, xdg-desktop-portal y el proveedor
+de la sesión (gnome, kde o wlr). En otras distribuciones busca las bibliotecas
+equivalentes de GTK4, GLib 2.80, Tesseract 5, Leptonica y PipeWire, y libclang.
+.PP
+El paquete proporciona autocompletado en Bash y Zsh y un servicio opcional:
+.nf
+systemctl \-\-user enable \-\-now textlens.service
+.fi
+Para desinstalar, deshabilita el servicio si está activo y elimina el paquete:
+.nf
+systemctl \-\-user disable \-\-now textlens.service
+textlens stop
+sudo apt remove textlens
+.fi
+.SH PRIVACIDAD
+No hay telemetría, historial, descarga de modelos ni archivos de captura.
+El portal ScreenCast entrega un frame PipeWire; no se solicita Screenshot,
+que puede crear un archivo y devolver una URI. La aplicación no controla
+la swap, los volcados de memoria, las copias internas de GTK, el compositor
+ni los gestores de portapapeles. No garantiza borrado seguro de memoria.
+Tras copiar, se conserva el texto de CLIPBOARD hasta perder su propiedad.
+La selección OCR no se publica automáticamente en PRIMARY.
+Las acciones de copia no ejecutan comandos ni abren enlaces.
+.SH COMPATIBILIDAD Y VERIFICACIÓN
+Probado en Parrot 7.5 basado en Debian 13, x86_64. X11: Xvfb con Openbox y
+bspwm; Wayland: Sway 1.10.1 headless, GLES2, portal wlr y PipeWire.
+En este entorno el portal wlr 0.7.1 falló con el renderizador pixman.
+GNOME, KDE Plasma, Hyprland, XFCE y equipos multimonitor físicos:
+implementación genérica sin verificación en esos entornos.
+Atajos de Wayland: dependen del portal GlobalShortcuts; registro real pendiente
+de validación. La colocación en Wayland es parcial: la imagen se centra
+y se adapta al espacio disponible. Windows y macOS no están soportados.
+.PP
+Para comprobar un escritorio nuevo, autoriza una pantalla, cancela otra solicitud,
+prueba copia y pegado tras el cierre, cambia el escalado y desconecta un monitor.
+Verifica con doctor los portales y prueba los atajos o el comando capture.
+El entorno de prueba se reproduce con cargo test \-\-workspace, bash tests/x11.sh
+y bash tests/wayland.sh tras compilar en modo debug.
+.SH RENDIMIENTO
+En una muestra sintética de 1920x1080 con 16 líneas y spa+eng, el reconocimiento
+en caliente tardó 1,11 a 1,17 s; con OMP_THREAD_LIMIT=1 tardó 0,69 a 0,70 s.
+En Xvfb, diez capturas de 1920x1080 en release promediaron 7,0 ms con
+GetImage y 8,9 ms con MIT-SHM. Son medidas locales, no garantías.
+Para medir el primer frame, conversión, OCR e índice, usa level = "info" en [logging].
+.SH DIAGNÓSTICO
+Comprueba TESSDATA_PREFIX si faltan modelos. Debe apuntar al directorio
+con archivos traineddata. Si falla el portal, comprueba el proveedor específico
+del compositor. Si la selección de texto pequeño es imprecisa, usa R o
+el perfil accurate. Si no hay gestor de portapapeles, evita finalizar
+el proceso antes de pegar.

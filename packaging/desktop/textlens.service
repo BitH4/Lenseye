@@ -1,0 +1,15 @@
+[Unit]
+Description=TextLens — OCR local interactivo
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/textlens daemon
+Environment=OMP_THREAD_LIMIT=1
+Restart=on-failure
+RestartSec=5
+LimitCORE=0
+
+[Install]
+WantedBy=graphical-session.target
