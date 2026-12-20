@@ -17,6 +17,17 @@ pub enum Profile {
     Code,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Preprocessing {
+    #[default]
+    Auto,
+    Grayscale,
+    Invert,
+    Adaptive,
+    Denoise,
+}
+
 #[derive(thiserror::Error, Debug)]
 pub enum OcrError {
     #[error(
@@ -81,6 +92,7 @@ fn prepare(
     frame: &RgbImage,
     region: Option<Rect>,
     profile: Profile,
+    filter: Preprocessing,
 ) -> Result<(GrayImage, Transform), OcrError> {
     let start = Instant::now();
     let (width, height) = frame.dimensions();
@@ -99,7 +111,11 @@ fn prepare(
     }
     let crop = imageops::crop_imm(frame, x, y, w, h);
     let mut gray = imageops::grayscale(&*crop);
-    if profile != Profile::Fast {
+    if filter == Preprocessing::Invert {
+        imageops::invert(&mut gray);
+    } else if filter != Preprocessing::Grayscale
+        && (profile != Profile::Fast || filter != Preprocessing::Auto)
+    {
         let (mut min, mut max, mut sum) = (255, 0, 0u64);
         for &v in gray.as_raw() {
             min = min.min(v);
@@ -132,6 +148,10 @@ fn prepare(
             imageops::FilterType::CatmullRom,
         );
     }
+    // El suavizado es explícito: los trazos finos pueden perder contraste.
+    if filter == Preprocessing::Denoise {
+        gray = imageops::blur(&gray, 0.65);
+    }
     tracing::info!(ms = start.elapsed().as_millis(), "preprocesamiento");
     Ok((
         gray,
@@ -140,4 +160,18 @@ fn prepare(
             scale: 1. / scale as f64,
         },
     ))
+}
+
+#[test]
+fn preserve_polarity_on_request() {
+    let frame = RgbImage::from_pixel(32, 16, image::Rgb([10; 3]));
+    for (filter, value) in [
+        (Preprocessing::Invert, 245),
+        (Preprocessing::Grayscale, 10),
+        (Preprocessing::Auto, 245),
+    ] {
+        let (gray, map) = prepare(&frame, None, Profile::Balanced, filter).unwrap();
+        assert_eq!(gray[(10, 10)].0[0], value);
+        assert_eq!(map.scale, 0.5);
+    }
 }

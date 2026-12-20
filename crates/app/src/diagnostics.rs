@@ -134,6 +134,7 @@ pub fn benchmark(capture: bool) -> Result<()> {
     };
     let start = Instant::now();
     let mut engine = Tesseract::new(&config.ocr.languages.join("+"))?;
+    engine.set_preprocessing(config.ocr.preprocessing);
     println!(
         "{}×{} · carga de modelos: {} ms",
         image.width(),

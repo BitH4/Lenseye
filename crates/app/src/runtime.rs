@@ -19,6 +19,7 @@ pub struct Job {
     pub pixels: Arc<RgbImage>,
     pub region: Option<Rect>,
     pub profile: Profile,
+    pub filter: textlens_ocr::Preprocessing,
     pub languages: String,
     pub cancel: Arc<AtomicBool>,
     pub reply: async_channel::Sender<Result<Document>>,
@@ -64,6 +65,7 @@ fn worker() -> async_channel::Sender<Work> {
                 let Some(engine) = &mut current else {
                     bail!("Motor no disponible")
                 };
+                engine.set_preprocessing(job.filter);
                 Ok(engine.recognize(&job.pixels, job.region, job.profile, &job.cancel)?)
             })();
             let _ = job.reply.try_send(result);

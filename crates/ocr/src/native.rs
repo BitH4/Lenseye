@@ -1,4 +1,4 @@
-use super::{OcrEngine, OcrError, Profile, languages, prepare};
+use super::{OcrEngine, OcrError, Preprocessing, Profile, languages, prepare};
 use image::RgbImage;
 use std::{
     ffi::{CStr, CString, c_void},
@@ -10,7 +10,7 @@ use tesseract_sys as api;
 use textlens_core::{Document, Path, Rect, Transform, Unit};
 use unicode_segmentation::UnicodeSegmentation;
 
-pub struct Tesseract(*mut api::TessBaseAPI);
+pub struct Tesseract(*mut api::TessBaseAPI, Preprocessing);
 
 impl Drop for Tesseract {
     fn drop(&mut self) {
@@ -43,13 +43,17 @@ impl Tesseract {
             if raw.is_null() {
                 return Err(OcrError::Failed);
             }
-            let engine = Self(raw);
+            let engine = Self(raw, Preprocessing::Auto);
             if api::TessBaseAPIInit3(raw, ptr::null(), lang.as_ptr()) != 0 {
                 return Err(OcrError::Model(models.into()));
             }
             api::TessBaseAPISetVariable(raw, c"debug_file".as_ptr(), c"/dev/null".as_ptr());
             Ok(engine)
         }
+    }
+
+    pub fn set_preprocessing(&mut self, filter: Preprocessing) {
+        self.1 = filter;
     }
 }
 
@@ -69,7 +73,10 @@ impl OcrEngine for Tesseract {
         if cancel.load(Ordering::Relaxed) {
             return Err(OcrError::Cancelled);
         }
-        let (gray, map) = prepare(frame, region, profile)?;
+        let (gray, map) = prepare(frame, region, profile, self.1)?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err(OcrError::Cancelled);
+        }
         let (w, h) = (gray.width() as i32, gray.height() as i32);
         let mode = if profile == Profile::Code {
             api::TessPageSegMode_PSM_SINGLE_BLOCK
@@ -91,6 +98,17 @@ impl OcrEngine for Tesseract {
             api::TessMonitorSetCancelThis(monitor, ptr::from_ref(cancel).cast_mut().cast());
             api::TessMonitorSetCancelFunc(monitor, Some(cancelled));
             api::TessBaseAPISetPageSegMode(self.0, mode);
+            // Tesseract 5 ofrece Sauvola (2) para iluminación irregular.
+            let threshold = if self.1 == Preprocessing::Adaptive {
+                c"2"
+            } else {
+                c"0"
+            };
+            api::TessBaseAPISetVariable(
+                self.0,
+                c"thresholding_method".as_ptr(),
+                threshold.as_ptr(),
+            );
             let linguistic = if profile == Profile::Code { c"0" } else { c"1" };
             api::TessBaseAPISetVariable(
                 self.0,

@@ -182,6 +182,7 @@ impl Overlay {
             pixels: self.pixels.clone(),
             region: self.region.get(),
             profile,
+            filter: self.request.config.ocr.preprocessing,
             languages: self.request.config.ocr.languages.join("+"),
             cancel: self.cancel.clone(),
             reply,

@@ -43,7 +43,7 @@ settings!(Ocr {
     engine: String = "tesseract".into(),
     languages: Vec<String> = default_models(),
     profile: Profile = Profile::Balanced,
-    preprocessing: String = "auto".into()
+    preprocessing: textlens_ocr::Preprocessing = textlens_ocr::Preprocessing::Auto
 });
 settings!(Selection {
     mode: String = "text".into(),
@@ -122,8 +122,8 @@ impl Config {
             "Idioma de interfaz disponible: es"
         );
         ensure!(
-            self.ocr.engine == "tesseract" && self.ocr.preprocessing == "auto",
-            "Usa tesseract y preprocesamiento auto"
+            self.ocr.engine == "tesseract",
+            "El motor disponible es tesseract"
         );
         ensure!(
             !self.ocr.languages.is_empty()
