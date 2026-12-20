@@ -17,6 +17,9 @@ use textlens_capture::Frame;
 use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
 use textlens_ocr::Profile;
 
+mod tools;
+use tools::Tools;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     Region,
@@ -45,6 +48,7 @@ pub struct Overlay {
     window: glib::WeakRef<gtk::ApplicationWindow>,
     canvas: gtk::DrawingArea,
     status: gtk::Label,
+    tools: Tools,
     pixels: Arc<RgbImage>,
     request: Request,
     runtime: Rc<Runtime>,
@@ -105,11 +109,13 @@ impl Overlay {
             style.add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
         }
         layer.add_overlay(&status);
+        let tools = Tools::new(&layer);
         window.set_child(Some(&layer));
         let ui = Rc::new(Self {
             window: window.downgrade(),
             canvas,
             status,
+            tools,
             pixels,
             request,
             runtime,
@@ -124,6 +130,7 @@ impl Overlay {
             region: Cell::new(None),
         });
         ui.bind(&window);
+        ui.bind_tools();
         if let Some(monitor) = frame
             .monitor
             .and_then(|i| {
@@ -162,6 +169,9 @@ impl Overlay {
     }
 
     fn process(self: &Rc<Self>, profile: Profile) {
+        if let Some(window) = self.window.upgrade() {
+            window.set_title(Some("TextLens"))
+        }
         self.phase.set(Phase::Processing);
         self.message("Reconociendo texto…");
         self.selection.replace(Selection::Empty);
@@ -200,6 +210,9 @@ impl Overlay {
                         ""
                     });
                     ui.document.replace(doc);
+                    if let Some(window) = ui.window.upgrade() {
+                        window.set_title(Some("TextLens · Selección"))
+                    }
                     if ui.request.quick && !ui.document.borrow().units().is_empty() {
                         ui.selection.replace(ui.document.borrow().all());
                         ui.copy(false, true);
@@ -297,11 +310,13 @@ impl Overlay {
                     && r.w >= 3.
                     && r.h >= 3.
                 {
-                    ui.process(if ui.request.region {
-                        ui.request.config.ocr.profile
-                    } else {
-                        Profile::Accurate
-                    });
+                    ui.process(
+                        if ui.request.region && ui.document.borrow().units().is_empty() {
+                            ui.request.config.ocr.profile
+                        } else {
+                            Profile::Accurate
+                        },
+                    );
                 }
             }
         ));
@@ -318,10 +333,11 @@ impl Overlay {
                 glib::Propagation::Stop
             }
         ));
-        window.add_controller(keys);
+        self.canvas.add_controller(keys);
     }
 
     fn press(&self, p: Point, count: i32, state: gdk::ModifierType) {
+        self.dismiss();
         if self.phase.get() == Phase::Region {
             self.drag.set(Some(Drag::Region(p)));
             return;
@@ -384,16 +400,20 @@ impl Overlay {
         self.canvas.queue_draw();
     }
 
-    fn key(&self, key: gdk::Key, state: gdk::ModifierType) {
+    fn key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) {
         use gdk::Key;
         if key == Key::Escape {
+            if self.tools.visible() {
+                self.dismiss();
+                return;
+            }
             if let Some(window) = self.window.upgrade() {
                 window.close()
             }
             return;
         }
         if key == Key::F1 {
-            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · R: región precisa · Esc: cerrar");
+            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · Ctrl+F: buscar · Ctrl+E: editar\nR: región precisa · Clic derecho: formatos · Esc: cerrar");
             return;
         }
         if self.phase.get() != Phase::Interactive {
@@ -403,6 +423,8 @@ impl Overlay {
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
         let doc = self.document.borrow();
         match key.to_lower() {
+            Key::f if ctrl => self.find(),
+            Key::e if ctrl => self.edit(),
             Key::a if ctrl => {
                 self.selection.replace(doc.all());
             }
@@ -453,6 +475,14 @@ impl Overlay {
             paint(r, 0.25)
         }
         let doc = self.document.borrow();
+        for found in self.tools.matches.borrow().iter() {
+            for unit in found.iter(&doc) {
+                let r = map.map(unit.bounds);
+                ctx.set_source_rgba(1., 0.71, 0.08, 0.32);
+                ctx.rectangle(r.x, r.y, r.w, r.h);
+                let _ = ctx.fill();
+            }
+        }
         if self.request.config.selection.hover_highlight
             && let Some(i) = self.hover.get()
         {

@@ -6,6 +6,7 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 unset WAYLAND_DISPLAY
 export XDG_SESSION_TYPE=x11 GSK_RENDERER=cairo GTK_A11Y=none GIO_USE_VFS=local
+export OMP_THREAD_LIMIT=1
 XDG_CONFIG_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'kill $(jobs -pr) 2>/dev/null || :; rm -rf "$XDG_CONFIG_HOME"' EXIT
@@ -28,34 +29,52 @@ drag() {
 }
 check() {
     sleep .4
-    [[ $(xdotool getactivewindow getwindowname) != TextLens ]]
+    [[ $(xdotool getactivewindow getwindowname) != TextLens* ]]
     [[ $(timeout 3 xclip -selection clipboard -out) == "$1" ]]
+}
+ready() {
+    timeout 12 xdotool search --sync --onlyvisible --name '^TextLens .*Selecci' >/dev/null
 }
 "$bin" daemon &
 sleep .7
 [[ $("$bin" status) == residente ]]
 xdotool key Caps_Lock Num_Lock super+shift+t
-timeout 8 xdotool search --sync --onlyvisible --name '^TextLens$' >/dev/null
+ready
 xdotool key Caps_Lock Num_Lock
-sleep 2
 drag 8 23 93 23
 xdotool key ctrl+c
 check Hello
 "$bin" capture --monitor 0
-sleep 2
+ready
 drag 204 63 136 23
 xdotool key ctrl+shift+c
 check $'world\nHola mundo'
 "$bin" capture --quick
 sleep .5
 drag 0 1 309 88
-sleep 1
+timeout 12 bash -c 'while xdotool search --onlyvisible --name "^TextLens" >/dev/null; do sleep .1; done'
 check $'Hello world\nHola mundo'
 "$bin" capture --profile accurate
-timeout 8 xdotool search --sync --onlyvisible --name '^TextLens$' >/dev/null
+timeout 8 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
 xdotool key Escape
 sleep 1
 check $'Hello world\nHola mundo'
+gm convert -size 700x300 xc:white -font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+    -pointsize 40 -fill black -draw 'text 80,120 "Hola mundo Hello world"' "$XDG_CONFIG_HOME/sample.png"
+"$bin" open "$XDG_CONFIG_HOME/sample.png"
+ready
+xdotool key ctrl+f
+xdotool type world
+xdotool key ctrl+c
+check world
+"$bin" capture --region
+sleep .5
+drag 0 1 309 88
+ready
+xdotool key ctrl+a ctrl+e ctrl+a
+xdotool type 'Edited locally'
+xdotool key ctrl+Return
+check 'Edited locally'
 "$bin" stop
 sleep .3
 [[ $("$bin" status) == inactivo ]]
