@@ -112,13 +112,14 @@ impl Runtime {
             .get_or_init(worker)
             .try_send(Work::Warm(config.ocr.languages.join("+")));
         let (tx, rx) = async_channel::bounded(8);
-        if wl {
-            tracing::warn!("Configura textlens capture en los atajos del escritorio");
-            return Ok(());
-        }
         std::thread::spawn(move || {
-            if let Err(e) = shortcuts::listen(bindings, tx) {
-                tracing::error!(%e,"No se pudieron registrar los atajos")
+            let result = if wl {
+                futures_lite::future::block_on(shortcuts::portal(bindings, tx))
+            } else {
+                shortcuts::listen(bindings, tx)
+            };
+            if let Err(e) = result {
+                tracing::warn!(%e,"Atajos globales no disponibles. Asigna «textlens capture» desde el escritorio")
             }
         });
         let app = app.clone();

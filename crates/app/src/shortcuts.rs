@@ -68,6 +68,71 @@ pub fn parse(settings: &Shortcuts) -> Result<Vec<Binding>> {
 
 type Keys = HashMap<(u8, u16), Action>;
 
+fn trigger(binding: &Binding) -> String {
+    let mut trigger = String::new();
+    for (mask, name) in [
+        (ModMask::M4, "LOGO+"),
+        (ModMask::CONTROL, "CTRL+"),
+        (ModMask::M1, "ALT+"),
+        (ModMask::SHIFT, "SHIFT+"),
+    ] {
+        if binding.mask & u16::from(mask) != 0 {
+            trigger.push_str(name)
+        }
+    }
+    trigger.push(binding.key as char);
+    trigger
+}
+
+pub async fn portal(bindings: Vec<Binding>, tx: async_channel::Sender<Action>) -> Result<()> {
+    use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
+    use futures_lite::StreamExt;
+    if bindings.is_empty() {
+        return Ok(());
+    }
+    let proxy = GlobalShortcuts::new().await?;
+    let session = proxy.create_session(Default::default()).await?;
+    let handle = serde_json::to_value(&session)?;
+    let mut events = proxy.receive_activated().await?;
+    let mut requested = Vec::new();
+    for binding in &bindings {
+        let (id, label) = match binding.action {
+            Action::Capture => ("capture", "Capturar pantalla"),
+            Action::Region => ("region", "Seleccionar región"),
+            Action::Quick => ("quick", "Copia rápida"),
+            Action::ScreenChanged => continue,
+        };
+        requested.push(NewShortcut::new(id, label).preferred_trigger(trigger(binding).as_str()));
+    }
+    proxy
+        .bind_shortcuts(&session, &requested, None, Default::default())
+        .await?
+        .response()?;
+    while let Some(event) = events.next().await {
+        // El portal multiplexa las señales de todas las sesiones del proceso.
+        if handle.as_str() != Some(event.session_handle().as_str()) {
+            continue;
+        }
+        let action = match event.shortcut_id() {
+            "capture" => Action::Capture,
+            "region" => Action::Region,
+            "quick" => Action::Quick,
+            _ => continue,
+        };
+        if tx.send(action).await.is_err() {
+            break;
+        }
+    }
+    session.close().await?;
+    Ok(())
+}
+
+#[test]
+fn portal_accelerator() {
+    let bindings = parse(&Shortcuts::default()).unwrap();
+    assert_eq!(trigger(&bindings[0]), "LOGO+SHIFT+t");
+}
+
 fn register(conn: &RustConnection, root: u32, bindings: &[Binding]) -> Result<Keys> {
     let setup = conn.setup();
     let mapping = conn

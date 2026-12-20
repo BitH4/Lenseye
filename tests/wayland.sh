@@ -35,7 +35,10 @@ gm convert -size 1280x720 xc:white -font /usr/share/fonts/truetype/dejavu/DejaVu
 swaybg -i "$HOME/test.png" &
 sleep 2
 bin=${TEXTLENS_BIN:-target/debug/textlens}
-"$bin" capture &
+"$bin" daemon &
+sleep 1
+[[ $("$bin" status) == residente ]]
+"$bin" capture
 sleep 4
 swaymsg -t get_tree | grep -q TextLens
 wtype -M ctrl -k a -k c -m ctrl
