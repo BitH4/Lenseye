@@ -1,4 +1,5 @@
 mod config;
+mod diagnostics;
 mod overlay;
 mod runtime;
 mod shortcuts;
@@ -24,6 +25,17 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Comprueba el entorno sin capturar la pantalla
+    Doctor {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Mide el OCR en una imagen sintética de 1920×1080
+    Benchmark {
+        /// Incluye una captura real del monitor, solo en memoria
+        #[arg(long)]
+        capture: bool,
+    },
     /// Mantiene el motor preparado y registra los atajos globales
     Daemon,
     /// Consulta el estado de la instancia
@@ -113,6 +125,8 @@ fn main() -> Result<()> {
         .unwrap_or_else(|| Command::Capture(Options::default()));
     let daemon = matches!(command, Command::Daemon);
     let (options, image) = match command {
+        Command::Doctor { json } => return diagnostics::doctor(json),
+        Command::Benchmark { capture } => return diagnostics::benchmark(capture),
         Command::Status => return runtime::run("status"),
         Command::Stop => return runtime::run("stop"),
         Command::Daemon => (Options::default(), None),

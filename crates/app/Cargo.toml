@@ -22,3 +22,4 @@ gtk = { package = "gtk4", version = "0.11", features = ["v4_8", "gio_v2_80"] }
 x11rb = { version = "0.14", features = ["randr"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "global_shortcuts"] }
 futures-lite = "2"
+cpu-time = "1"
