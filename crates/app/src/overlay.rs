@@ -1,0 +1,467 @@
+use crate::{
+    Request,
+    runtime::{Job, Runtime},
+};
+use gtk::{gdk, glib, prelude::*};
+use image::RgbImage;
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+use textlens_capture::Frame;
+use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
+use textlens_ocr::Profile;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Phase {
+    Region,
+    Processing,
+    Interactive,
+    Copying,
+    Error,
+    Closed,
+}
+
+#[derive(Clone, Copy)]
+enum Drag {
+    Region(Point),
+    Rectangle(Point),
+    Text,
+}
+
+struct Pixels(Arc<RgbImage>);
+impl AsRef<[u8]> for Pixels {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_raw()
+    }
+}
+
+pub struct Overlay {
+    window: glib::WeakRef<gtk::ApplicationWindow>,
+    canvas: gtk::DrawingArea,
+    status: gtk::Label,
+    pixels: Arc<RgbImage>,
+    request: Request,
+    runtime: Rc<Runtime>,
+    id: u64,
+    start: Instant,
+    phase: Cell<Phase>,
+    cancel: Arc<AtomicBool>,
+    document: RefCell<Document>,
+    selection: RefCell<Selection>,
+    drag: Cell<Option<Drag>>,
+    hover: Cell<Option<usize>>,
+    region: Cell<Option<Rect>>,
+}
+
+impl Overlay {
+    pub fn show(
+        app: &gtk::Application,
+        runtime: Rc<Runtime>,
+        id: u64,
+        request: Request,
+        frame: Frame,
+        start: Instant,
+    ) {
+        let window = gtk::ApplicationWindow::builder()
+            .application(app)
+            .title("TextLens")
+            .decorated(false)
+            .build();
+        let layer = gtk::Overlay::new();
+        let pixels = Arc::new(frame.pixels);
+        let bytes = glib::Bytes::from_owned(Pixels(pixels.clone()));
+        let texture = gdk::MemoryTexture::new(
+            pixels.width() as i32,
+            pixels.height() as i32,
+            gdk::MemoryFormat::R8g8b8,
+            &bytes,
+            pixels.width() as usize * 3,
+        );
+        let picture = gtk::Picture::for_paintable(&texture);
+        picture.set_content_fit(gtk::ContentFit::Contain);
+        picture.set_can_shrink(true);
+        layer.set_child(Some(&picture));
+        let canvas = gtk::DrawingArea::builder()
+            .hexpand(true)
+            .vexpand(true)
+            .focusable(true)
+            .build();
+        layer.add_overlay(&canvas);
+        let status = gtk::Label::builder()
+            .halign(gtk::Align::Center)
+            .valign(gtk::Align::End)
+            .margin_bottom(32)
+            .can_target(false)
+            .build();
+        let css = gtk::CssProvider::new();
+        css.load_from_data(&format!("window {{ background: {}; }} label {{ background: rgba(20,22,30,0.92); color: white; border-radius: 14px; padding: 8px 16px; }}",request.config.appearance.background_color));
+        for style in [window.style_context(), status.style_context()] {
+            style.add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
+        layer.add_overlay(&status);
+        window.set_child(Some(&layer));
+        let ui = Rc::new(Self {
+            window: window.downgrade(),
+            canvas,
+            status,
+            pixels,
+            request,
+            runtime,
+            id,
+            start,
+            phase: Cell::new(Phase::Region),
+            cancel: Arc::new(AtomicBool::new(false)),
+            document: RefCell::default(),
+            selection: RefCell::default(),
+            drag: Cell::new(None),
+            hover: Cell::new(None),
+            region: Cell::new(None),
+        });
+        ui.bind(&window);
+        if let Some(monitor) = frame
+            .monitor
+            .and_then(|i| {
+                gtk::prelude::WidgetExt::display(&window)
+                    .monitors()
+                    .item(i as u32)
+            })
+            .and_then(|m| m.downcast::<gdk::Monitor>().ok())
+        {
+            window.fullscreen_on_monitor(&monitor);
+        } else {
+            window.fullscreen();
+        }
+        window.present();
+        ui.canvas.grab_focus();
+        if ui.request.region {
+            ui.message("Arrastra para seleccionar una región · Esc para cancelar");
+        } else {
+            ui.process(ui.request.config.ocr.profile);
+        }
+    }
+
+    fn message(&self, text: &str) {
+        self.status.set_text(text);
+        self.status.set_visible(!text.is_empty());
+    }
+
+    fn transform(&self) -> Transform {
+        Transform::fit(
+            (self.pixels.width() as f64, self.pixels.height() as f64),
+            (
+                self.canvas.width().max(1) as f64,
+                self.canvas.height().max(1) as f64,
+            ),
+        )
+    }
+
+    fn process(self: &Rc<Self>, profile: Profile) {
+        self.phase.set(Phase::Processing);
+        self.message("Reconociendo texto…");
+        self.selection.replace(Selection::Empty);
+        self.hover.set(None);
+        self.canvas.queue_draw();
+        let (reply, rx) = async_channel::bounded(1);
+        let job = Job {
+            pixels: self.pixels.clone(),
+            region: self.region.get(),
+            profile,
+            languages: self.request.config.ocr.languages.join("+"),
+            cancel: self.cancel.clone(),
+            reply,
+        };
+        if let Err(e) = self.runtime.submit(job) {
+            self.error(&e.to_string());
+            return;
+        }
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = rx.recv().await;
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.phase.get() != Phase::Processing {
+                return;
+            }
+            match result {
+                Ok(Ok(doc)) => {
+                    tracing::info!(
+                        ms = ui.start.elapsed().as_millis(),
+                        "primera selección disponible"
+                    );
+                    ui.phase.set(Phase::Interactive);
+                    ui.message(if doc.units().is_empty() {
+                        "Sin texto · R para elegir otra región · Esc para salir"
+                    } else {
+                        ""
+                    });
+                    ui.document.replace(doc);
+                    if ui.request.quick && !ui.document.borrow().units().is_empty() {
+                        ui.selection.replace(ui.document.borrow().all());
+                        ui.copy(false, true);
+                    }
+                    ui.canvas.queue_draw();
+                }
+                Ok(Err(e)) => ui.error(&e.to_string()),
+                Err(_) => ui.error("El motor OCR se interrumpió"),
+            }
+        });
+    }
+
+    fn error(&self, text: &str) {
+        self.phase.set(Phase::Error);
+        self.message(text);
+    }
+
+    fn copy(&self, raw: bool, close: bool) {
+        let format = if raw {
+            CopyFormat::Raw
+        } else {
+            self.request.config.selection.copy_format
+        };
+        let text = self
+            .selection
+            .borrow()
+            .text(&self.document.borrow(), format);
+        if let Some(window) = self.window.upgrade() {
+            self.phase.set(Phase::Copying);
+            let result = self.runtime.copy(&window, &text);
+            self.phase.set(Phase::Interactive);
+            match result {
+                Ok(()) if close || self.request.config.general.close_after_copy => window.close(),
+                Ok(()) => self.message("Texto copiado"),
+                Err(e) => self.message(&e.to_string()),
+            }
+        }
+    }
+
+    fn bind(self: &Rc<Self>, window: &gtk::ApplicationWindow) {
+        let ui = self.clone();
+        window.connect_close_request(move |_| {
+            ui.phase.set(Phase::Closed);
+            ui.cancel.store(true, Ordering::Relaxed);
+            ui.runtime.finish(ui.id);
+            glib::Propagation::Proceed
+        });
+        let ui = self;
+        self.canvas.add_tick_callback(glib::clone!(
+            #[weak]
+            ui,
+            #[upgrade_or]
+            glib::ControlFlow::Break,
+            move |_, _| {
+                tracing::info!(
+                    ms = ui.start.elapsed().as_millis(),
+                    "primer frame del overlay"
+                );
+                glib::ControlFlow::Break
+            }
+        ));
+        self.canvas.set_draw_func(glib::clone!(
+            #[weak]
+            ui,
+            move |_, ctx, _, _| ui.draw(ctx)
+        ));
+        let click = gtk::GestureClick::new();
+        click.set_button(1);
+        click.connect_pressed(glib::clone!(
+            #[weak]
+            ui,
+            move |c, count, x, y| {
+                ui.press(
+                    ui.transform().inverse((x, y)),
+                    count,
+                    c.current_event_state(),
+                );
+            }
+        ));
+        // GestureClick puede detenerse al superar el umbral de arrastre.
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(
+            #[weak]
+            ui,
+            move |_, x, y| ui.motion(ui.transform().inverse((x, y)))
+        ));
+        click.connect_released(glib::clone!(
+            #[weak]
+            ui,
+            move |_, _, x, y| {
+                let p = ui.transform().inverse((x, y));
+                ui.motion(p);
+                if let Some(Drag::Region(_)) = ui.drag.take()
+                    && let Some(r) = ui.region.get()
+                    && r.w >= 3.
+                    && r.h >= 3.
+                {
+                    ui.process(if ui.request.region {
+                        ui.request.config.ocr.profile
+                    } else {
+                        Profile::Accurate
+                    });
+                }
+            }
+        ));
+        self.canvas.add_controller(click);
+        self.canvas.add_controller(motion);
+        let keys = gtk::EventControllerKey::new();
+        keys.connect_key_pressed(glib::clone!(
+            #[weak]
+            ui,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, state| {
+                ui.key(key, state);
+                glib::Propagation::Stop
+            }
+        ));
+        window.add_controller(keys);
+    }
+
+    fn press(&self, p: Point, count: i32, state: gdk::ModifierType) {
+        if self.phase.get() == Phase::Region {
+            self.drag.set(Some(Drag::Region(p)));
+            return;
+        }
+        if self.phase.get() != Phase::Interactive {
+            return;
+        }
+        let doc = self.document.borrow();
+        let mut selection = self.selection.borrow_mut();
+        if state.contains(gdk::ModifierType::ALT_MASK)
+            || self.request.config.selection.mode == "rectangle"
+        {
+            self.drag.set(Some(Drag::Rectangle(p)));
+        } else if let Some(i) = doc.hit(p, 14.) {
+            *selection = if count >= 2 {
+                doc.group(i, count >= 3)
+            } else if state.contains(gdk::ModifierType::SHIFT_MASK) {
+                selection.extend(i)
+            } else {
+                Selection::range(i, i)
+            };
+            if count == 1 {
+                self.drag.set(Some(Drag::Text))
+            }
+        } else {
+            *selection = Selection::Empty
+        }
+        self.canvas.queue_draw();
+    }
+
+    fn motion(&self, p: Point) {
+        let doc = self.document.borrow();
+        let hit = doc.hit(p, 5.);
+        match self.drag.get() {
+            Some(Drag::Region(a)) => self.region.set(Some(Rect::between(a, p))),
+            Some(Drag::Rectangle(a)) => {
+                self.selection
+                    .replace(Selection::Rectangle(Rect::between(a, p)));
+            }
+            Some(Drag::Text) => {
+                if let Some(i) = hit.or_else(|| doc.hit(p, 36.)) {
+                    let next = self.selection.borrow().extend(i);
+                    self.selection.replace(next);
+                }
+            }
+            None => {
+                self.canvas
+                    .set_cursor_from_name(Some(if self.phase.get() == Phase::Region {
+                        "crosshair"
+                    } else if hit.is_some() {
+                        "text"
+                    } else {
+                        "default"
+                    }));
+                if self.hover.replace(hit) == hit {
+                    return;
+                }
+            }
+        }
+        self.canvas.queue_draw();
+    }
+
+    fn key(&self, key: gdk::Key, state: gdk::ModifierType) {
+        use gdk::Key;
+        if key == Key::Escape {
+            if let Some(window) = self.window.upgrade() {
+                window.close()
+            }
+            return;
+        }
+        if key == Key::F1 {
+            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · R: región precisa · Esc: cerrar");
+            return;
+        }
+        if self.phase.get() != Phase::Interactive {
+            return;
+        }
+        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
+        let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+        let doc = self.document.borrow();
+        match key.to_lower() {
+            Key::a if ctrl => {
+                self.selection.replace(doc.all());
+            }
+            Key::c if ctrl => self.copy(shift, false),
+            Key::Return | Key::KP_Enter => self.copy(false, true),
+            Key::r => {
+                self.phase.set(Phase::Region);
+                self.region.set(None);
+                self.message("Selecciona una región para reconocer con mayor precisión");
+            }
+            Key::Left | Key::Right | Key::Up | Key::Down if !doc.units().is_empty() => {
+                let mut selection = self.selection.borrow_mut();
+                let current = selection.focus().unwrap_or(0);
+                let i = match key {
+                    Key::Left => current.saturating_sub(1),
+                    Key::Right => (current + 1).min(doc.units().len() - 1),
+                    _ => doc.adjacent(current, key == Key::Down).unwrap_or(current),
+                };
+                *selection = if shift {
+                    selection.extend(i)
+                } else {
+                    Selection::range(i, i)
+                };
+            }
+            _ => return,
+        }
+        self.canvas.queue_draw();
+    }
+
+    fn draw(&self, ctx: &gtk::cairo::Context) {
+        let map = self.transform();
+        let appearance = &self.request.config.appearance;
+        let color = gdk::RGBA::parse(&appearance.selection_color).unwrap_or(gdk::RGBA::BLUE);
+        let paint = |r: Rect, alpha: f64| {
+            let r = map.map(r);
+            ctx.set_source_rgba(
+                color.red().into(),
+                color.green().into(),
+                color.blue().into(),
+                alpha,
+            );
+            ctx.rectangle(r.x, r.y, r.w, r.h);
+            let _ = ctx.fill();
+        };
+        if self.phase.get() == Phase::Region
+            && let Some(r) = self.region.get()
+        {
+            paint(r, 0.25)
+        }
+        let doc = self.document.borrow();
+        if self.request.config.selection.hover_highlight
+            && let Some(i) = self.hover.get()
+        {
+            for unit in doc.group(i, false).iter(&doc) {
+                paint(unit.bounds, 0.13)
+            }
+        }
+        for unit in self.selection.borrow().iter(&doc) {
+            paint(unit.bounds, appearance.selection_opacity)
+        }
+    }
+}
