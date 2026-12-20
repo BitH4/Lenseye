@@ -116,8 +116,11 @@ Tras copiar, se conserva el texto de CLIPBOARD hasta perder su propiedad.
 La selección OCR no se publica automáticamente en PRIMARY.
 Las acciones de copia no ejecutan comandos ni abren enlaces.
 .SH COMPATIBILIDAD Y VERIFICACIÓN
-Probado en Parrot 7.5 basado en Debian 13, x86_64. X11: Xvfb con Openbox y
-bspwm; Wayland: Sway 1.10.1 headless, GLES2, portal wlr y PipeWire.
+X11 probado en Debian 13.8 (contenedor sin privilegios) y Parrot 7.5,
+x86_64, con Xvfb, Openbox y bspwm. Escala 2x probada también con el
+binario extraído del paquete Debian. Pegado verificado en XTerm sin gestor
+de portapapeles, antes de transferir la propiedad a otra aplicación.
+Wayland probado en Parrot con Sway 1.10.1 headless, GLES2, portal wlr y PipeWire.
 En este entorno el portal wlr 0.7.1 falló con el renderizador pixman.
 GNOME, KDE Plasma, Hyprland, XFCE y equipos multimonitor físicos:
 implementación genérica sin verificación en esos entornos.
@@ -128,8 +131,11 @@ y se adapta al espacio disponible. Windows y macOS no están soportados.
 Para comprobar un escritorio nuevo, autoriza una pantalla, cancela otra solicitud,
 prueba copia y pegado tras el cierre, cambia el escalado y desconecta un monitor.
 Verifica con doctor los portales y prueba los atajos o el comando capture.
-El entorno de prueba se reproduce con cargo test \-\-workspace, bash tests/x11.sh
-y bash tests/wayland.sh tras compilar en modo debug.
+Tras compilar con cargo build, ejecuta cargo test \-\-workspace y bash tests/x11.sh.
+Usa WM=bspwm para el gestor en mosaico. La prueba bash tests/stability.sh mide
+memoria y descriptores entre sesiones. Para probar Wayland ejecuta
+bash tests/wayland.sh con acceso de usuario a un nodo de renderizado DRM.
+Si es necesario, indica el dispositivo con WLR_RENDER_DRM_DEVICE.
 .SH RENDIMIENTO
 En una muestra sintética de 1920x1080 con 16 líneas y spa+eng, el reconocimiento
 en caliente tardó 1,11 a 1,17 s; con OMP_THREAD_LIMIT=1 tardó 0,69 a 0,70 s.
