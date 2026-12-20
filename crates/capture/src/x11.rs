@@ -178,7 +178,10 @@ impl Screen {
         let start = Instant::now();
         let pixels = layout.convert(width, height, buffer)?;
         tracing::info!(us = start.elapsed().as_micros(), "conversión RGB");
-        Ok(Frame { pixels, monitor })
+        Ok(Frame {
+            pixels,
+            monitor: monitor.map(|_| area),
+        })
     }
 
     fn shared(&self, r: Area, len: usize) -> Option<Mmap> {

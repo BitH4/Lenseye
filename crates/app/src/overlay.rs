@@ -14,7 +14,7 @@ use std::{
     },
     time::Instant,
 };
-use textlens_capture::Frame;
+use textlens_capture::{Area, Frame};
 use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
 use textlens_ocr::Profile;
 
@@ -139,16 +139,29 @@ impl Overlay {
         });
         ui.bind(&window);
         ui.bind_tools();
-        if let Some(monitor) = frame
-            .monitor
-            .and_then(|i| {
-                gtk::prelude::WidgetExt::display(&window)
-                    .monitors()
-                    .item(i as u32)
-            })
-            .and_then(|m| m.downcast::<gdk::Monitor>().ok())
+        if let Some(area) = frame.monitor
+            && let Some(monitor) = source_monitor(&window, area)
         {
             window.fullscreen_on_monitor(&monitor);
+            // Cierra también en modo bajo demanda, donde no hay escucha de atajos RandR.
+            monitor.connect_closure(
+                "invalidate",
+                false,
+                glib::closure_local!(
+                    #[watch]
+                    window,
+                    move |_: gdk::Monitor| window.close()
+                ),
+            );
+            monitor.connect_closure(
+                "notify::geometry",
+                false,
+                glib::closure_local!(
+                    #[watch]
+                    window,
+                    move |_: gdk::Monitor, _: glib::ParamSpec| window.close()
+                ),
+            );
         } else {
             window.fullscreen();
         }
@@ -517,4 +530,37 @@ impl Overlay {
             paint(unit.bounds, appearance.selection_opacity)
         }
     }
+}
+
+fn source_monitor(window: &gtk::ApplicationWindow, area: Area) -> Option<gdk::Monitor> {
+    // El orden de las listas de GDK y RandR no tiene por qué coincidir.
+    let monitors = gtk::prelude::WidgetExt::display(window).monitors();
+    (0..monitors.n_items())
+        .filter_map(|i| monitors.item(i)?.downcast::<gdk::Monitor>().ok())
+        .find(|monitor| matches_geometry(area, monitor.geometry(), monitor.scale_factor()))
+}
+
+fn matches_geometry(area: Area, rect: gdk::Rectangle, scale: i32) -> bool {
+    [
+        (area.x as i32, rect.x()),
+        (area.y as i32, rect.y()),
+        (area.width as i32, rect.width()),
+        (area.height as i32, rect.height()),
+    ]
+    .into_iter()
+    .all(|(physical, logical)| physical.abs_diff(logical * scale) < scale as u32)
+}
+
+#[test]
+fn match_hidpi_monitor() {
+    let area = Area {
+        x: -3840,
+        y: 0,
+        width: 3840,
+        height: 2160,
+    };
+    let rect = gdk::Rectangle::new(-1920, 0, 1920, 1080);
+    assert!(matches_geometry(area, rect, 2));
+    assert!(!matches_geometry(area, rect, 1));
+    assert!(!matches_geometry(Area { x: 0, ..area }, rect, 2));
 }

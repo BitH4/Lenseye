@@ -6,7 +6,8 @@ use image::RgbImage;
 
 pub struct Frame {
     pub pixels: RgbImage,
-    pub monitor: Option<usize>,
+    /// Posición física del monitor de origen en el escritorio X11.
+    pub monitor: Option<Area>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
