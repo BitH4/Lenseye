@@ -38,6 +38,8 @@ ready() {
 "$bin" daemon &
 sleep .7
 [[ $("$bin" status) == residente ]]
+if "$bin" capture --monitor 999 2>"$XDG_CONFIG_HOME/error"; then exit 1; fi
+grep -q 'Monitor' "$XDG_CONFIG_HOME/error"
 xdotool key Caps_Lock Num_Lock super+shift+t
 ready
 xdotool key Caps_Lock Num_Lock

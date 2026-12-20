@@ -78,6 +78,7 @@ fn worker() -> async_channel::Sender<Work> {
 pub struct Runtime {
     active: Cell<Option<u64>>,
     sequence: Cell<u64>,
+    failed: Cell<bool>,
     worker: std::cell::OnceCell<async_channel::Sender<Work>>,
     resident: RefCell<Option<gio::ApplicationHoldGuard>>,
     clipboard: RefCell<Option<gio::ApplicationHoldGuard>>,
@@ -144,6 +145,7 @@ impl Runtime {
                         region: action != Action::Capture,
                         quick: action == Action::Quick,
                     },
+                    None,
                 );
             }
         });
@@ -166,7 +168,12 @@ impl Runtime {
         Ok(())
     }
 
-    fn launch(self: &Rc<Self>, app: &gtk::Application, request: Request) {
+    fn launch(
+        self: &Rc<Self>,
+        app: &gtk::Application,
+        request: Request,
+        line: Option<gio::ApplicationCommandLine>,
+    ) {
         if self.active.get().is_some() {
             if let Some(window) = app.active_window() {
                 window.present()
@@ -190,10 +197,20 @@ impl Runtime {
                 Ok((Ok(frame), request)) => Overlay::show(&app, runtime, id, request, frame, start),
                 error => {
                     runtime.finish(id);
-                    if let Ok((Err(e), _)) = error {
-                        eprintln!("TextLens: {e:#}")
+                    let message = match error {
+                        Ok((Err(e), _)) => format!("TextLens: {e:#}"),
+                        _ => "Error del hilo de captura".into(),
+                    };
+                    // Mantener la invocación hasta recibir el frame permite devolver
+                    // el fallo al cliente incluso cuando el residente sigue activo.
+                    if let Some(line) = line {
+                        line.printerr_literal(&format!("{message}\n"));
+                        line.set_exit_code(glib::ExitCode::FAILURE);
+                        if !line.is_remote() {
+                            runtime.failed.set(true)
+                        }
                     } else {
-                        eprintln!("Error del hilo de captura")
+                        eprintln!("{message}");
                     }
                 }
             }
@@ -223,6 +240,7 @@ pub fn run(payload: &str) -> Result<()> {
             ));
         }
     });
+    let state = runtime.clone();
     app.connect_command_line(move |app, line| {
         let args = line.arguments();
         let Some(payload) = args.get(1).and_then(|a| a.to_str()) else {
@@ -264,12 +282,12 @@ pub fn run(payload: &str) -> Result<()> {
             return glib::ExitCode::FAILURE;
         }
         if command == "capture" {
-            runtime.launch(app, req);
+            runtime.launch(app, req, Some(line.clone()));
         }
         glib::ExitCode::SUCCESS
     });
     let code = app.run_with_args(&["textlens", payload]);
-    if code != glib::ExitCode::SUCCESS {
+    if code != glib::ExitCode::SUCCESS || state.failed.get() {
         bail!("No se pudo iniciar TextLens")
     }
     Ok(())
