@@ -1,3 +1,4 @@
+use crate::shortcuts::{self, Action};
 use crate::{Request, overlay::Overlay};
 use anyhow::{Result, bail};
 use gtk::{gio, glib, prelude::*};
@@ -23,12 +24,35 @@ pub struct Job {
     pub reply: async_channel::Sender<Result<Document>>,
 }
 
-fn worker() -> async_channel::Sender<Job> {
-    let (tx, rx) = async_channel::bounded::<Job>(2);
+enum Work {
+    Warm(String),
+    Recognize(Job),
+    Release,
+}
+
+fn worker() -> async_channel::Sender<Work> {
+    let (tx, rx) = async_channel::bounded::<Work>(4);
     std::thread::spawn(move || {
         let mut current = None;
         let mut models = String::new();
-        while let Ok(job) = rx.recv_blocking() {
+        while let Ok(work) = rx.recv_blocking() {
+            let job = match work {
+                Work::Release => {
+                    current = None;
+                    continue;
+                }
+                Work::Warm(langs) => {
+                    match Tesseract::new(&langs) {
+                        Ok(engine) => {
+                            current = Some(engine);
+                            models = langs;
+                        }
+                        Err(e) => tracing::error!(%e,"Error al preparar OCR"),
+                    }
+                    continue;
+                }
+                Work::Recognize(job) => job,
+            };
             if job.cancel.load(Ordering::Relaxed) {
                 continue;
             }
@@ -52,24 +76,75 @@ fn worker() -> async_channel::Sender<Job> {
 pub struct Runtime {
     active: Cell<Option<u64>>,
     sequence: Cell<u64>,
-    worker: RefCell<Option<async_channel::Sender<Job>>>,
+    worker: std::cell::OnceCell<async_channel::Sender<Work>>,
+    resident: RefCell<Option<gio::ApplicationHoldGuard>>,
     clipboard: RefCell<Option<gio::ApplicationHoldGuard>>,
 }
 
 impl Runtime {
     pub fn submit(&self, job: Job) -> Result<()> {
         self.worker
-            .borrow_mut()
-            .get_or_insert_with(worker)
-            .try_send(job)
+            .get_or_init(worker)
+            .try_send(Work::Recognize(job))
             .map_err(|_| anyhow::anyhow!("OCR ocupado, vuelve a intentarlo"))
     }
 
     pub fn finish(&self, id: u64) {
         if self.active.get() == Some(id) {
             self.active.set(None);
-            self.worker.borrow_mut().take();
+            if self.resident.borrow().is_none()
+                && let Some(worker) = self.worker.get()
+            {
+                let _ = worker.try_send(Work::Release);
+            }
         }
+    }
+
+    fn start(self: &Rc<Self>, app: &gtk::Application, config: crate::Config) -> Result<()> {
+        if self.resident.borrow().is_some() {
+            return Ok(());
+        }
+        let bindings = shortcuts::parse(&config.shortcuts)?;
+        let wl = config.wayland()?;
+        self.resident.replace(Some(app.hold()));
+        let _ = self
+            .worker
+            .get_or_init(worker)
+            .try_send(Work::Warm(config.ocr.languages.join("+")));
+        let (tx, rx) = async_channel::bounded(8);
+        if wl {
+            tracing::warn!("Configura textlens capture en los atajos del escritorio");
+            return Ok(());
+        }
+        std::thread::spawn(move || {
+            if let Err(e) = shortcuts::listen(bindings, tx) {
+                tracing::error!(%e,"No se pudieron registrar los atajos")
+            }
+        });
+        let app = app.clone();
+        let runtime = self.clone();
+        glib::spawn_future_local(async move {
+            while let Ok(action) = rx.recv().await {
+                if action == Action::ScreenChanged {
+                    if let Some(window) = app.active_window() {
+                        window.close()
+                    } else {
+                        runtime.active.set(None)
+                    }
+                    continue;
+                }
+                runtime.launch(
+                    &app,
+                    Request {
+                        config: config.clone(),
+                        image: None,
+                        region: action != Action::Capture,
+                        quick: action == Action::Quick,
+                    },
+                );
+            }
+        });
+        Ok(())
     }
 
     pub fn copy(&self, window: &gtk::ApplicationWindow, text: &str) -> Result<()> {
@@ -123,7 +198,7 @@ impl Runtime {
     }
 }
 
-pub fn run(request: Request) -> Result<()> {
+pub fn run(payload: &str) -> Result<()> {
     let app = gtk::Application::builder()
         .application_id("io.github.textlens.TextLens")
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -150,14 +225,47 @@ pub fn run(request: Request) -> Result<()> {
         let Some(payload) = args.get(1).and_then(|a| a.to_str()) else {
             return glib::ExitCode::FAILURE;
         };
-        let Ok(req) = serde_json::from_str::<Request>(payload) else {
+        if payload == "status" {
+            let status = if runtime.resident.borrow().is_some() {
+                "residente"
+            } else if runtime.active.get().is_some() {
+                "capturando"
+            } else if runtime.clipboard.borrow().is_some() {
+                "portapapeles"
+            } else {
+                "inactivo"
+            };
+            line.print_literal(&format!("{status}\n"));
+            return glib::ExitCode::SUCCESS;
+        }
+        if payload == "stop" {
+            if let Some(window) = app.active_window() {
+                window.close()
+            }
+            app.quit();
+            return glib::ExitCode::SUCCESS;
+        }
+        let Some((command, json)) = payload.split_once(':') else {
             return glib::ExitCode::FAILURE;
         };
-        runtime.launch(app, req);
+        let Ok(req) = serde_json::from_str::<Request>(json) else {
+            return glib::ExitCode::FAILURE;
+        };
+        if req.config.validate().is_err() {
+            return glib::ExitCode::FAILURE;
+        }
+        if (command == "daemon" || req.config.general.resident)
+            && let Err(e) = runtime.start(app, req.config.clone())
+        {
+            line.printerr_literal(&format!("{e}\n"));
+            return glib::ExitCode::FAILURE;
+        }
+        if command == "capture" {
+            runtime.launch(app, req);
+        }
         glib::ExitCode::SUCCESS
     });
-    let payload = serde_json::to_string(&request)?;
-    let code = app.run_with_args(&["textlens", &payload]);
+    let code = app.run_with_args(&["textlens", payload]);
     if code != glib::ExitCode::SUCCESS {
         bail!("No se pudo iniciar TextLens")
     }

@@ -1,6 +1,7 @@
 mod config;
 mod overlay;
 mod runtime;
+mod shortcuts;
 
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
@@ -23,6 +24,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Mantiene el motor preparado y registra los atajos globales
+    Daemon,
+    /// Consulta el estado de la instancia
+    Status,
+    /// Cierra la instancia y libera sus atajos
+    Stop,
     /// Congela el escritorio para seleccionar texto
     Capture(Options),
     /// Reconoce una imagen local
@@ -104,7 +111,11 @@ fn main() -> Result<()> {
     let command = Cli::parse()
         .command
         .unwrap_or_else(|| Command::Capture(Options::default()));
+    let daemon = matches!(command, Command::Daemon);
     let (options, image) = match command {
+        Command::Status => return runtime::run("status"),
+        Command::Stop => return runtime::run("stop"),
+        Command::Daemon => (Options::default(), None),
         Command::Config { init } => {
             if init {
                 Config::init()?;
@@ -149,10 +160,15 @@ fn main() -> Result<()> {
         .with_max_level(config.logging.level.parse::<tracing::Level>()?)
         .with_writer(std::io::stderr)
         .init();
-    runtime::run(Request {
+    let request = Request {
         config,
         image,
         region: options.region || options.quick,
         quick: options.quick,
-    })
+    };
+    runtime::run(&format!(
+        "{}:{}",
+        if daemon { "daemon" } else { "capture" },
+        serde_json::to_string(&request)?
+    ))
 }

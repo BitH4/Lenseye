@@ -159,6 +159,7 @@ impl Config {
             .parse::<tracing::Level>()
             .context("Nivel de registro no válido")?;
         self.target()?;
+        crate::shortcuts::parse(&self.shortcuts)?;
         Ok(())
     }
 
