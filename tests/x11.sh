@@ -75,6 +75,15 @@ xdotool key ctrl+a ctrl+e ctrl+a
 xdotool type 'Edited locally'
 xdotool key ctrl+Return
 check 'Edited locally'
+for format in QRCODE CODE128; do
+    zint -b "$format" --quietzones --scale=4 -d 'TextLens123' -o "$XDG_CONFIG_HOME/code.png"
+    "$bin" open "$XDG_CONFIG_HOME/code.png"
+    ready
+    xdotool key q
+    sleep 1
+    xdotool key ctrl+Return
+    check 'TextLens123'
+done
 "$bin" stop
 sleep .3
 [[ $("$bin" status) == inactivo ]]

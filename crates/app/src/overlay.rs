@@ -413,7 +413,7 @@ impl Overlay {
             return;
         }
         if key == Key::F1 {
-            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · Ctrl+F: buscar · Ctrl+E: editar\nR: región precisa · Clic derecho: formatos · Esc: cerrar");
+            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · Ctrl+F: buscar · Ctrl+E: editar\nR: región precisa · Q: QR o barras · Clic derecho: formatos · Esc: cerrar");
             return;
         }
         if self.phase.get() != Phase::Interactive {
@@ -423,6 +423,7 @@ impl Overlay {
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
         let doc = self.document.borrow();
         match key.to_lower() {
+            Key::q if !ctrl => self.read_code(),
             Key::f if ctrl => self.find(),
             Key::e if ctrl => self.edit(),
             Key::a if ctrl => {

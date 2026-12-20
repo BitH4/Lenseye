@@ -148,9 +148,52 @@ impl Overlay {
             self.message("Selecciona el texto que quieras editar");
             return;
         }
+        self.show_editor(&text);
+    }
+
+    pub(super) fn read_code(self: &Rc<Self>) {
+        self.phase.set(Phase::Processing);
+        self.message("Buscando QR o código de barras…");
+        let pixels = self.pixels.clone();
+        let region = self.region.get();
+        let weak = Rc::downgrade(self);
+        glib::spawn_future_local(async move {
+            let result = gtk::gio::spawn_blocking(move || {
+                let gray = if let Some(r) = region {
+                    let (x, y) = (r.x.max(0.) as u32, r.y.max(0.) as u32);
+                    let crop = image::imageops::crop_imm(&*pixels, x, y, r.w as u32, r.h as u32);
+                    image::imageops::grayscale(&*crop)
+                } else {
+                    image::imageops::grayscale(&*pixels)
+                };
+                rxing::helpers::detect_in_luma_slice(
+                    gray.as_raw(),
+                    gray.width(),
+                    gray.height(),
+                    None,
+                )
+                .ok()
+                .map(|code| code.getText().to_owned())
+            })
+            .await;
+            let Some(ui) = weak.upgrade() else { return };
+            if ui.phase.get() != Phase::Processing {
+                return;
+            }
+            ui.phase.set(Phase::Interactive);
+            // El contenido se presenta como texto literal y requiere copia explícita.
+            match result {
+                Ok(Some(data)) if !data.contains('\0') => ui.show_editor(&data),
+                Ok(Some(_)) => ui.message("Código con datos binarios"),
+                _ => ui.message("No se detectó ningún código legible"),
+            }
+        });
+    }
+
+    fn show_editor(self: &Rc<Self>, text: &str) {
         let row = self.panel();
         let editor = &self.tools.editor;
-        editor.buffer().set_text(&text);
+        editor.buffer().set_text(text);
         let scroll = gtk::ScrolledWindow::builder()
             .min_content_width(440)
             .min_content_height(160)
