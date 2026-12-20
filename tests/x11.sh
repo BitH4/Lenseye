@@ -17,7 +17,7 @@ else
     openbox &
 fi
 sleep .5
-xterm -fa 'DejaVu Sans Mono' -fs 25 -geometry 40x10+40+40 -bg white -fg black \
+xterm -T sh -fa 'DejaVu Sans Mono' -fs 25 -geometry 40x10+40+40 -bg white -fg black \
     -e sh -c 'printf "Hello world\nHola mundo\n"; exec sleep 60' &
 timeout 8 xdotool search --sync --onlyvisible --class XTerm >/dev/null
 sleep .5
@@ -54,7 +54,7 @@ check $'world\nHola mundo'
 "$bin" capture --quick
 sleep .5
 drag 0 1 309 88
-timeout 12 bash -c 'while xdotool search --onlyvisible --name "^TextLens" >/dev/null; do sleep .1; done'
+timeout 12 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
 check $'Hello world\nHola mundo'
 "$bin" capture --profile accurate
 timeout 8 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
@@ -99,11 +99,12 @@ xdotool key ctrl+a Return
 check 'Hola mundo Hello world'
 [[ $(xclip -selection primary -out) == primary-sentinel ]]
 [[ $("$bin" status) == portapapeles ]]
-xterm -T Paste -xrm 'XTerm*VT100.Translations: #override Ctrl <Key>v: insert-selection(CLIPBOARD)' \
+xterm -fa 'DejaVu Sans Mono' -T Paste -xrm 'XTerm*VT100.Translations: #override Ctrl <Key>v: insert-selection(CLIPBOARD)' \
     -e sh -c 'IFS= read -r value; [ "$value" = "Hola mundo Hello world" ] && touch "$XDG_CONFIG_HOME/pasted"' &
-timeout 5 xdotool search --sync --onlyvisible --name '^Paste$' >/dev/null
-sleep .3
-xdotool key ctrl+v Return
+timeout 5 xdotool search --sync --onlyvisible --name '^Paste$' windowactivate --sync
+xdotool key ctrl+v
+sleep .2
+xdotool key Return
 timeout 5 bash -c 'until [[ -e "$XDG_CONFIG_HOME/pasted" ]]; do sleep .1; done'
 printf 'replacement' | xclip -selection clipboard
 timeout 5 tail --pid="$owner" -f /dev/null
