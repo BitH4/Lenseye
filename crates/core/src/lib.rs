@@ -1,6 +1,8 @@
 //! Geometría y selección independientes del sistema gráfico y del motor OCR.
 
+mod detect;
 mod selection;
+pub use detect::{Entity, identify};
 pub use selection::{CopyFormat, Selection};
 
 use std::collections::HashMap;

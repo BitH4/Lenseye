@@ -186,7 +186,7 @@ impl Overlay {
             return;
         }
         let doc = self.document.borrow();
-        if self.selection.borrow().focus().is_none()
+        if *self.selection.borrow() == Selection::Empty
             && let Some(i) = doc.hit(self.transform().inverse((x, y)), 6.)
         {
             self.selection.replace(doc.group(i, false));
@@ -207,6 +207,15 @@ impl Overlay {
         self.button(&row, "Editar", |ui| ui.edit());
         self.button(&row, "Buscar", |ui| ui.find());
         self.button(&row, "Cerrar", |ui| ui.dismiss());
+        let raw = self.selection.borrow().text(&doc, CopyFormat::Raw);
+        if let Some(entity) = textlens_core::identify(&raw) {
+            let value = entity.value.to_owned();
+            self.button(
+                &self.tools.bar,
+                &format!("Copiar {}", entity.kind),
+                move |ui| ui.copy_value(&value),
+            );
+        }
     }
 
     pub(super) fn bind_tools(self: &Rc<Self>) {
