@@ -7,7 +7,7 @@ rust-version.workspace = true
 [dependencies]
 textlens-core.workspace = true
 textlens-ocr = { path = "../ocr" }
-textlens-capture = { path = "../capture" }
+textlens-capture = { path = "../capture", features = ["wayland"] }
 image.workspace = true
 serde.workspace = true
 tracing.workspace = true

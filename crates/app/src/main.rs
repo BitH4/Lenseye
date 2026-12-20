@@ -98,7 +98,7 @@ impl Request {
             });
         }
         if self.config.wayland()? {
-            bail!("La captura requiere un portal ScreenCast")
+            return Ok(textlens_capture::wayland::capture()?);
         }
         Ok(Screen::connect()?.capture(
             self.config.target()?,
