@@ -12,7 +12,7 @@ export XDG_CONFIG_HOME
 trap 'kill $(jobs -pr) 2>/dev/null || :; rm -rf "$XDG_CONFIG_HOME"' EXIT
 bin=${TEXTLENS_BIN:-target/debug/textlens}
 if [[ ${WM:-openbox} == bspwm ]]; then
-    bspwm -c /dev/null &
+    bspwm -c /bin/true &
 else
     openbox &
 fi

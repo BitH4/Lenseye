@@ -14,6 +14,7 @@ pub struct Config {
     pub selection: Selection,
     pub appearance: Appearance,
     pub shortcuts: Shortcuts,
+    pub keys: Keys,
     pub logging: Logging,
 }
 
@@ -62,6 +63,18 @@ settings!(Shortcuts {
 });
 settings!(Logging {
     level: String = "warn".into()
+});
+settings!(Keys {
+    copy: String = "Ctrl+C".into(),
+    copy_raw: String = "Ctrl+Shift+C".into(),
+    select_all: String = "Ctrl+A".into(),
+    search: String = "Ctrl+F".into(),
+    edit: String = "Ctrl+E".into(),
+    refine: String = "R".into(),
+    barcode: String = "Q".into(),
+    help: String = "F1".into(),
+    accept: String = "Return".into(),
+    cancel: String = "Escape".into()
 });
 
 fn default_models() -> Vec<String> {
@@ -160,6 +173,7 @@ impl Config {
             .context("Nivel de registro no válido")?;
         self.target()?;
         crate::shortcuts::parse(&self.shortcuts)?;
+        crate::shortcuts::local(&self.keys)?;
         Ok(())
     }
 

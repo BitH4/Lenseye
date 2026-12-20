@@ -1,3 +1,4 @@
+use crate::shortcuts::{self, Local, LocalKeys};
 use crate::{
     Request,
     runtime::{Job, Runtime},
@@ -49,6 +50,7 @@ pub struct Overlay {
     canvas: gtk::DrawingArea,
     status: gtk::Label,
     tools: Tools,
+    keys: LocalKeys,
     pixels: Arc<RgbImage>,
     request: Request,
     runtime: Rc<Runtime>,
@@ -111,7 +113,13 @@ impl Overlay {
         layer.add_overlay(&status);
         let tools = Tools::new(&layer);
         window.set_child(Some(&layer));
+        let Ok(keys) = shortcuts::local(&request.config.keys) else {
+            runtime.finish(id);
+            window.close();
+            return;
+        };
         let ui = Rc::new(Self {
+            keys,
             window: window.downgrade(),
             canvas,
             status,
@@ -403,7 +411,13 @@ impl Overlay {
 
     fn key(self: &Rc<Self>, key: gdk::Key, state: gdk::ModifierType) {
         use gdk::Key;
-        if key == Key::Escape {
+        let key = if key == Key::KP_Enter {
+            Key::Return
+        } else {
+            key.to_lower()
+        };
+        let action = self.keys.get(&(key, state & shortcuts::MODS)).copied();
+        if action == Some(Local::Cancel) || key == Key::Escape {
             if self.tools.visible() {
                 self.dismiss();
                 return;
@@ -413,33 +427,40 @@ impl Overlay {
             }
             return;
         }
-        if key == Key::F1 {
-            self.message("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\nCtrl+A: todo · Ctrl+C: copiar · Ctrl+F: buscar · Ctrl+E: editar\nR: región precisa · Q: QR o barras · Clic derecho: formatos · Esc: cerrar");
+        if action == Some(Local::Help) {
+            let k = &self.request.config.keys;
+            self.message(&format!("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\n{}: todo · {}: copiar · {}: buscar · {}: editar\n{}: región precisa · {}: QR o barras · Clic derecho: formatos · {}: cerrar",k.select_all,k.copy,k.search,k.edit,k.refine,k.barcode,k.cancel));
             return;
         }
         if self.phase.get() != Phase::Interactive {
             return;
         }
-        let ctrl = state.contains(gdk::ModifierType::CONTROL_MASK);
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
         let doc = self.document.borrow();
-        match key.to_lower() {
-            Key::q if !ctrl => self.read_code(),
-            Key::f if ctrl => self.find(),
-            Key::e if ctrl => self.edit(),
-            Key::a if ctrl => {
+        match action {
+            Some(Local::Barcode) => self.read_code(),
+            Some(Local::Search) => self.find(),
+            Some(Local::Edit) => self.edit(),
+            Some(Local::All) => {
                 self.selection.replace(doc.all());
             }
-            Key::c if ctrl => self.copy(shift, false),
-            Key::Return | Key::KP_Enter => self.copy(false, true),
-            Key::r => {
+            Some(Local::Copy) => self.copy(false, false),
+            Some(Local::Raw) => self.copy(true, false),
+            Some(Local::Accept) => self.copy(false, true),
+            Some(Local::Refine) => {
                 self.phase.set(Phase::Region);
                 self.region.set(None);
                 self.message("Selecciona una región para reconocer con mayor precisión");
             }
-            Key::Left | Key::Right | Key::Up | Key::Down if !doc.units().is_empty() => {
+            None if matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
+                && !doc.units().is_empty() =>
+            {
                 let mut selection = self.selection.borrow_mut();
-                let current = selection.focus().unwrap_or(0);
+                let Some(current) = selection.focus() else {
+                    *selection = Selection::range(0, 0);
+                    self.canvas.queue_draw();
+                    return;
+                };
                 let i = match key {
                     Key::Left => current.saturating_sub(1),
                     Key::Right => (current + 1).min(doc.units().len() - 1),

@@ -1,5 +1,6 @@
 use crate::config::Shortcuts;
 use anyhow::{Result, bail, ensure};
+use gtk::gdk::{Key, ModifierType as Mods};
 use std::collections::HashMap;
 use x11rb::{
     connection::Connection,
@@ -67,6 +68,75 @@ pub fn parse(settings: &Shortcuts) -> Result<Vec<Binding>> {
 }
 
 type Keys = HashMap<(u8, u16), Action>;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Local {
+    Copy,
+    Raw,
+    All,
+    Search,
+    Edit,
+    Refine,
+    Barcode,
+    Help,
+    Accept,
+    Cancel,
+}
+
+pub type LocalKeys = HashMap<(Key, Mods), Local>;
+pub const MODS: Mods = Mods::CONTROL_MASK
+    .union(Mods::SHIFT_MASK)
+    .union(Mods::ALT_MASK)
+    .union(Mods::SUPER_MASK);
+
+pub fn local(keys: &crate::config::Keys) -> Result<LocalKeys> {
+    let mut result = LocalKeys::new();
+    for (binding, action) in [
+        (&keys.copy, Local::Copy),
+        (&keys.copy_raw, Local::Raw),
+        (&keys.select_all, Local::All),
+        (&keys.search, Local::Search),
+        (&keys.edit, Local::Edit),
+        (&keys.refine, Local::Refine),
+        (&keys.barcode, Local::Barcode),
+        (&keys.help, Local::Help),
+        (&keys.accept, Local::Accept),
+        (&keys.cancel, Local::Cancel),
+    ] {
+        let mut parts = binding.split('+');
+        let key = Key::from_name(parts.next_back().unwrap_or_default())
+            .ok_or_else(|| anyhow::anyhow!("Tecla no válida: {binding}"))?;
+        let mut mods = Mods::empty();
+        for part in parts {
+            mods |= match part.to_ascii_lowercase().as_str() {
+                "ctrl" => Mods::CONTROL_MASK,
+                "shift" => Mods::SHIFT_MASK,
+                "alt" => Mods::ALT_MASK,
+                "super" => Mods::SUPER_MASK,
+                _ => bail!("Modificador no válido: {part}"),
+            };
+        }
+        ensure!(
+            result.insert((key.to_lower(), mods), action).is_none(),
+            "Atajo de sesión duplicado: {binding}"
+        );
+    }
+    Ok(result)
+}
+
+#[test]
+fn remap_copy() {
+    let mut keys = crate::config::Keys {
+        copy: "Alt+F4".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        local(&keys).unwrap()[&(Key::F4, Mods::ALT_MASK)],
+        Local::Copy
+    );
+    keys.copy = "Ctrl+e".into();
+    assert!(local(&keys).is_err());
+}
 
 fn trigger(binding: &Binding) -> String {
     let mut trigger = String::new();
