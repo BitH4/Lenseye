@@ -196,7 +196,7 @@ unsafe fn read_unit(
         }
         let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
         api::TessDeleteText(raw);
-        if text.is_empty() {
+        if text.trim().is_empty() {
             return None;
         }
         let bounds = map.map(Rect::between((l as f64, t as f64), (r as f64, b as f64)));
