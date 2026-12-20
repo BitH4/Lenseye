@@ -37,7 +37,7 @@ settings!(General {
 settings!(Capture {
     backend: String = "auto".into(),
     monitor: String = "cursor".into(),
-    prefer_shared_memory: bool = true
+    prefer_shared_memory: bool = false
 });
 settings!(Ocr {
     engine: String = "tesseract".into(),

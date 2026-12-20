@@ -1,6 +1,7 @@
 use super::{Area, CaptureError, Frame, Target};
 use image::RgbImage;
-use std::{fs::File, os::unix::fs::FileExt, time::Instant};
+use memmap2::Mmap;
+use std::{fs::File, time::Instant};
 use x11rb::{
     connection::Connection,
     protocol::{
@@ -153,10 +154,12 @@ impl Screen {
             None
         };
         let via_shm = shared.is_some();
-        let buffer = match shared {
+        let fallback;
+        let buffer = match shared.as_deref() {
             Some(data) => data,
             None => {
-                self.conn
+                fallback = self
+                    .conn
                     .get_image(
                         ImageFormat::Z_PIXMAP,
                         root.root,
@@ -167,17 +170,18 @@ impl Screen {
                         u32::MAX,
                     )?
                     .reply()?
-                    .data
+                    .data;
+                &fallback
             }
         };
         tracing::info!(us = start.elapsed().as_micros(), via_shm, "captura X11");
         let start = Instant::now();
-        let pixels = layout.convert(width, height, &buffer)?;
+        let pixels = layout.convert(width, height, buffer)?;
         tracing::info!(us = start.elapsed().as_micros(), "conversión RGB");
         Ok(Frame { pixels, monitor })
     }
 
-    fn shared(&self, r: Area, len: usize) -> Option<Vec<u8>> {
+    fn shared(&self, r: Area, len: usize) -> Option<Mmap> {
         let conn = &self.conn;
         let id = conn.generate_id().ok()?;
         let fd = conn
@@ -207,9 +211,13 @@ impl Screen {
         if reply?.size as usize != len {
             return None;
         }
-        let mut data = vec![0; len];
-        File::from(fd).read_exact_at(&mut data, 0).ok()?;
-        Some(data)
+        let file = File::from(fd);
+        if file.metadata().ok()?.len() != len as u64 {
+            return None;
+        }
+        // El servidor ya confirmó Detach. Solo conservamos este descriptor
+        // del segmento anónimo, que no se redimensiona ni vuelve a escribir.
+        unsafe { Mmap::map(&file).ok() }
     }
 }
 
@@ -229,8 +237,18 @@ impl Layout {
         {
             return Err(CaptureError::Format);
         }
-        let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+        let size = width as usize * height as usize * 3;
+        let mut rgb = Vec::with_capacity(size);
         let bgr = self.little && self.bpp >= 3 && self.masks == [0xff0000, 0xff00, 0xff];
+        if bgr && self.bpp == 4 && self.stride == width as usize * 4 {
+            // Paso contiguo BGRX→RGB sin comprobar el formato en cada píxel.
+            rgb.resize(size, 0);
+            for (dst, src) in rgb.chunks_exact_mut(3).zip(data.chunks_exact(4)) {
+                dst.copy_from_slice(&[src[2], src[1], src[0]]);
+            }
+            return RgbImage::from_raw(width.into(), height.into(), rgb)
+                .ok_or(CaptureError::Format);
+        }
         for row in data.chunks_exact(self.stride).take(height.into()) {
             for px in row.chunks_exact(self.bpp).take(width.into()) {
                 if bgr {

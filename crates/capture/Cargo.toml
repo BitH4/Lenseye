@@ -11,6 +11,7 @@ wayland = ["dep:ashpd", "dep:pipewire", "dep:futures-lite"]
 image.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+memmap2 = "0.9"
 x11rb = { version = "0.14", features = ["randr", "shm"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast"], optional = true }
 pipewire = { version = "0.10", optional = true }
