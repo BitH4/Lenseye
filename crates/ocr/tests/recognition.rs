@@ -73,3 +73,51 @@ fn terminal_and_blank() {
         assert_eq!(doc.all().text(&doc, CopyFormat::Raw), label);
     }
 }
+
+#[test]
+fn technical_corpus() {
+    let mut engine = Tesseract::new("spa+eng").unwrap();
+    let mut chars = 0;
+    let mut char_errors = 0;
+    let mut words = 0;
+    let mut word_errors = 0;
+    for (i, label) in [
+        "Un día de verano",
+        "Welcome to Linux",
+        "fn main() { let x = 42; }",
+        "def greet(name):",
+        "git status --short",
+        "https://example.org/test",
+        "INFO 12:34 service started",
+        "Host       Port       Status",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let bg = (i % 2) as f64;
+        let frame = render(label, bg, 1. - bg);
+        let doc = engine
+            .recognize(&frame, None, Profile::Code, &AtomicBool::new(false))
+            .unwrap();
+        let result = doc.all().text(&doc, CopyFormat::Code);
+        let expected: Vec<_> = label.split_whitespace().collect();
+        let observed: Vec<_> = result.split_whitespace().collect();
+        words += expected.len();
+        word_errors += strsim::generic_levenshtein(&expected, &observed);
+        chars += label.chars().count();
+        char_errors += strsim::levenshtein(label, &result);
+        if i == 7 {
+            assert_eq!(
+                doc.all()
+                    .text(&doc, CopyFormat::Table)
+                    .matches('\t')
+                    .count(),
+                2
+            )
+        }
+    }
+    let cer = char_errors as f64 / chars as f64;
+    let wer = word_errors as f64 / words as f64;
+    eprintln!("CER={cer:.3} WER={wer:.3}");
+    assert!(cer < 0.15 && wer < 0.30);
+}

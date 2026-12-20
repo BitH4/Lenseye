@@ -72,6 +72,18 @@ impl Selection {
                     u.bounds.w / u.text.graphemes(true).count().max(1) as f64
                 })
                 .collect();
+            // En una terminal la distancia entre centros estima mejor el avance
+            // de la fuente que la anchura de tinta de cada glifo.
+            let advances: Vec<_> = self
+                .iter(doc)
+                .zip(self.iter(doc).skip(1))
+                .filter(|(a, b)| a.path.word == b.path.word)
+                .map(|(a, b)| b.bounds.center().0 - a.bounds.center().0)
+                .filter(|step| *step > 0.)
+                .collect();
+            if advances.len() >= 4 {
+                widths = advances;
+            }
             if !widths.is_empty() {
                 let mid = widths.len() / 2;
                 pitch = widths.select_nth_unstable_by(mid, f64::total_cmp).1.max(1.);
@@ -92,10 +104,16 @@ impl Selection {
                     let gap = unit.bounds.x - p.bounds.x - p.bounds.w;
                     match format {
                         CopyFormat::Table if gap > 1.8 * pitch => text.push('\t'),
-                        CopyFormat::Code => spaces(
-                            &mut text,
-                            ((gap / pitch).round() as usize).max(unit.spaces_before),
-                        ),
+                        CopyFormat::Code => {
+                            let cells = if p.text.graphemes(true).count() == 1
+                                && unit.text.graphemes(true).count() == 1
+                            {
+                                (unit.bounds.center().0 - p.bounds.center().0) / pitch - 1.
+                            } else {
+                                gap / pitch
+                            };
+                            spaces(&mut text, (cells.round() as usize).max(unit.spaces_before))
+                        }
                         CopyFormat::Raw => spaces(&mut text, unit.spaces_before),
                         _ if unit.spaces_before > 0 => text.push(' '),
                         _ => (),

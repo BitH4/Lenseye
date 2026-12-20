@@ -91,6 +91,17 @@ impl OcrEngine for Tesseract {
             api::TessMonitorSetCancelThis(monitor, ptr::from_ref(cancel).cast_mut().cast());
             api::TessMonitorSetCancelFunc(monitor, Some(cancelled));
             api::TessBaseAPISetPageSegMode(self.0, mode);
+            let linguistic = if profile == Profile::Code { c"0" } else { c"1" };
+            api::TessBaseAPISetVariable(
+                self.0,
+                c"tessedit_enable_dict_correction".as_ptr(),
+                c"0".as_ptr(),
+            );
+            api::TessBaseAPISetVariable(
+                self.0,
+                c"tessedit_enable_bigram_correction".as_ptr(),
+                linguistic.as_ptr(),
+            );
             api::TessBaseAPISetVariable(
                 self.0,
                 c"preserve_interword_spaces".as_ptr(),
@@ -136,17 +147,40 @@ impl Tesseract {
             let page = api::TessResultIteratorGetPageIterator(it);
             let mut fallback = None;
             let mut start = 0;
+            let mut line = String::new();
+            let mut offset = 0;
+            let mut spaces = 1;
             loop {
                 let begins = |level| api::TessPageIteratorIsAtBeginningOf(page, level) != 0;
                 if begins(WORD) {
                     path.block += usize::from(begins(api::TessPageIteratorLevel_RIL_BLOCK));
                     path.paragraph += usize::from(begins(api::TessPageIteratorLevel_RIL_PARA));
-                    path.line += usize::from(begins(api::TessPageIteratorLevel_RIL_TEXTLINE));
+                    if begins(api::TessPageIteratorLevel_RIL_TEXTLINE) {
+                        path.line += 1;
+                        line = read_text(it, api::TessPageIteratorLevel_RIL_TEXTLINE)
+                            .unwrap_or_default();
+                        offset = 0;
+                    }
                     path.word += 1;
                     start = units.len();
                     fallback = read_unit(it, page, WORD, path, map);
+                    spaces = 1;
+                    // La API C no expone BlanksBefore. Alinea la palabra completa
+                    // con la línea original sin dividir secuencias UTF-8.
+                    if let Some(word) = &mut fallback {
+                        let remaining = &line[offset..];
+                        let trimmed = remaining.trim_start();
+                        if trimmed.starts_with(&word.text) {
+                            spaces = remaining[..remaining.len() - trimmed.len()].chars().count();
+                            offset = line.len() - trimmed.len() + word.text.len();
+                        }
+                        word.spaces_before = spaces;
+                    }
                 }
-                if let Some(unit) = read_unit(it, page, SYMBOL, path, map) {
+                if let Some(mut unit) = read_unit(it, page, SYMBOL, path, map) {
+                    if units.len() == start {
+                        unit.spaces_before = spaces
+                    }
                     units.push(unit)
                 }
                 if api::TessPageIteratorIsAtFinalElement(page, WORD, SYMBOL) != 0
@@ -173,6 +207,23 @@ impl Tesseract {
     }
 }
 
+/// El iterador debe apuntar a un resultado válido del nivel solicitado.
+unsafe fn read_text(
+    it: *mut api::TessResultIterator,
+    level: api::TessPageIteratorLevel,
+) -> Option<String> {
+    // La cadena sigue siendo propiedad del llamador hasta TessDeleteText.
+    unsafe {
+        let raw = api::TessResultIteratorGetUTF8Text(it, level);
+        if raw.is_null() {
+            return None;
+        }
+        let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
+        api::TessDeleteText(raw);
+        Some(text)
+    }
+}
+
 /// Ambos punteros deben pertenecer a la misma página activa y posición.
 unsafe fn read_unit(
     it: *mut api::TessResultIterator,
@@ -182,7 +233,7 @@ unsafe fn read_unit(
     map: Transform,
 ) -> Option<Unit> {
     let (mut l, mut t, mut r, mut b) = (0, 0, 0, 0);
-    // Tesseract entrega una cadena propia por llamada, liberable con TessDeleteText.
+    // Las cuatro salidas son enteros independientes válidos durante la llamada.
     unsafe {
         if api::TessPageIteratorBoundingBox(page, level, &mut l, &mut t, &mut r, &mut b) == 0
             || r <= l
@@ -190,12 +241,7 @@ unsafe fn read_unit(
         {
             return None;
         }
-        let raw = api::TessResultIteratorGetUTF8Text(it, level);
-        if raw.is_null() {
-            return None;
-        }
-        let text = CStr::from_ptr(raw).to_string_lossy().into_owned();
-        api::TessDeleteText(raw);
+        let text = read_text(it, level)?;
         if text.trim().is_empty() {
             return None;
         }

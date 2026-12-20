@@ -1790,6 +1790,7 @@ dependencies = [
  "cairo-rs",
  "image",
  "serde",
+ "strsim",
  "tesseract-sys",
  "textlens-core",
  "thiserror",
