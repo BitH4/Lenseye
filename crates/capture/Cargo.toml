@@ -1,0 +1,11 @@
+[package]
+name = "textlens-capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+image.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+x11rb = { version = "0.14", features = ["randr", "shm"] }
