@@ -31,9 +31,25 @@ enum Work {
     Release,
 }
 
+pub(crate) fn configure_ocr_thread() {
+    // libgomp lee el entorno antes de main. Limita solo el hilo dedicado al OCR,
+    // incluso si Tesseract pide explícitamente varios hilos para cada línea.
+    // Las compilaciones sin OpenMP no exportan esta función.
+    let process = libloading::os::unix::Library::this();
+    // La firma es la de omp_set_max_active_levels(int) de OpenMP 3.0.
+    unsafe {
+        if let Ok(set_levels) =
+            process.get::<unsafe extern "C" fn(i32)>(b"omp_set_max_active_levels\0")
+        {
+            set_levels(0);
+        }
+    }
+}
+
 fn worker() -> async_channel::Sender<Work> {
     let (tx, rx) = async_channel::bounded::<Work>(4);
     std::thread::spawn(move || {
+        configure_ocr_thread();
         let mut current = None;
         let mut models = String::new();
         while let Ok(work) = rx.recv_blocking() {

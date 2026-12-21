@@ -115,6 +115,7 @@ fn rss() -> Option<u64> {
 }
 
 pub fn benchmark(capture: bool) -> Result<()> {
+    crate::runtime::configure_ocr_thread();
     let config = Config::load()?;
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)

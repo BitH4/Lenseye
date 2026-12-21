@@ -53,13 +53,18 @@ impl Scan {
         self.sweep.set_visible(true);
         self.layer.set_visible(true);
         let start = Instant::now();
+        let last = Cell::new(0);
         let position = self.position.clone();
         position.set(0.5);
         self.tick
             .set(Some(self.sweep.add_tick_callback(move |area, _| {
-                // La posición depende del tiempo, no de la frecuencia del monitor.
-                position.set(0.5 + 0.41 * (start.elapsed().as_secs_f64() * 1.8).sin());
-                area.queue_draw();
+                // Evita repintar toda la pantalla a 60–144 Hz mientras trabaja el OCR.
+                let elapsed = start.elapsed();
+                let frame = elapsed.as_millis() * 24 / 1000;
+                if last.replace(frame) != frame {
+                    position.set(0.5 + 0.41 * (elapsed.as_secs_f64() * 1.8).sin());
+                    area.queue_draw();
+                }
                 glib::ControlFlow::Continue
             })));
     }

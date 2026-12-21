@@ -6,7 +6,7 @@ if [[ ${1:-} != --isolated ]]; then
 fi
 unset WAYLAND_DISPLAY
 export XDG_SESSION_TYPE=x11 GSK_RENDERER=cairo GTK_A11Y=none GIO_USE_VFS=local
-export OMP_THREAD_LIMIT=1
+unset OMP_THREAD_LIMIT
 XDG_CONFIG_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'kill $(jobs -pr) 2>/dev/null || :; rm -rf "$XDG_CONFIG_HOME"' EXIT
