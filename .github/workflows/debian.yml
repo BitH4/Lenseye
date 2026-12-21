@@ -1,0 +1,93 @@
+name: Publicar paquete Debian
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag existente (por ejemplo, v0.1.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency: debian-${{ inputs.tag || github.ref_name }}
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: rust:1.93.1-trixie
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      OMP_THREAD_LIMIT: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      RUSTUP_TOOLCHAIN: '1.93.1'
+    steps:
+      - name: Validar el tag
+        shell: bash
+        run: '[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - name: Instalar dependencias en Debian 13
+        run: |
+          apt-get update
+          echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/99ci
+          sh packaging/debian/dependencies.sh build
+          sh packaging/debian/dependencies.sh runtime
+          apt-get install fonts-dejavu-core
+      - name: Ejecutar pruebas
+        run: cargo test --locked --workspace
+      - name: Compilar y comprobar el paquete
+        run: |
+          sh packaging/debian/build.sh
+          deb="target/debian/lenseye_${TAG#v}_amd64.deb"
+          test "$(dpkg-deb -f "$deb" Package)" = lenseye
+          test "$(dpkg-deb -f "$deb" Version)" = "${TAG#v}"
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: debian
+          path: target/debian/lenseye_*_amd64.deb
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: debian
+      - name: Publicar en GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          deb="lenseye_${TAG#v}_amd64.deb"
+          if assets=$(gh release view "$TAG" --json assets --jq '.assets[].name'); then
+            if grep -Fxq "$deb" <<< "$assets"; then
+              # La suma debe corresponder al archivo que ya está publicado.
+              gh release download "$TAG" --pattern "$deb" --clobber
+            else
+              gh release upload "$TAG" "$deb"
+            fi
+            sha256sum "$deb" > "$deb.sha256"
+            if grep -Fxq "$deb.sha256" <<< "$assets"; then
+              gh release download "$TAG" --pattern "$deb.sha256" --output - | cmp - "$deb.sha256"
+            else
+              gh release upload "$TAG" "$deb.sha256"
+            fi
+          else
+            sha256sum "$deb" > "$deb.sha256"
+            gh release create "$TAG" --verify-tag --generate-notes "$deb" "$deb.sha256"
+          fi
