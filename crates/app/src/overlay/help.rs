@@ -9,7 +9,7 @@ pub(super) fn install(layer: &gtk::Overlay, keys: &Keys) -> gtk::ToggleButton {
         .margin_top(14)
         .margin_end(26)
         .focusable(false)
-        .tooltip_text(format!("Atajos de TextLens ({})", keys.help))
+        .tooltip_text(format!("Atajos de Lenseye ({})", keys.help))
         .build();
     let title = gtk::Box::new(Orientation::Horizontal, 7);
     let keyboard = gtk::DrawingArea::builder()

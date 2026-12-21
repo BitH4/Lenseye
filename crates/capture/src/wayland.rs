@@ -101,7 +101,7 @@ fn receive(fd: OwnedFd, node: u32) -> Result<RgbImage, PortalError> {
     let core = context.connect_fd_rc(fd, None)?;
     let stream = pw::stream::StreamBox::new(
         &core,
-        "TextLens",
+        "Lenseye",
         properties! {
             *pw::keys::MEDIA_TYPE=>"Video",
             *pw::keys::MEDIA_CATEGORY=>"Capture",

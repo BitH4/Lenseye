@@ -2,13 +2,13 @@ use crate::{Config, Request};
 use anyhow::Result;
 use gtk::cairo::{Context, FontSlant, FontWeight, Format, ImageSurface};
 use image::{Rgb, RgbImage};
+use lenseye_capture::{wayland, x11::Screen};
+use lenseye_core::CopyFormat;
+use lenseye_ocr::{self as ocr, OcrEngine, Tesseract};
 use serde_json::json;
 use std::{
     env, fs, os::unix::fs::FileTypeExt, path::PathBuf, sync::atomic::AtomicBool, time::Instant,
 };
-use textlens_capture::{wayland, x11::Screen};
-use textlens_core::CopyFormat;
-use textlens_ocr::{self as ocr, OcrEngine, Tesseract};
 
 fn socket(name: &str) -> bool {
     let Some(dir) = env::var_os("XDG_RUNTIME_DIR") else {
@@ -47,7 +47,7 @@ pub fn doctor(as_json: bool) -> Result<()> {
                     if x.is_none() {
                         issues.push("No se pudo conectar con X11".into())
                     }
-                    if let Ok(textlens_capture::Target::Monitor(i)) = config.target()
+                    if let Ok(lenseye_capture::Target::Monitor(i)) = config.target()
                         && x.as_ref().is_some_and(|screen| i >= screen.monitors.len())
                     {
                         issues.push("Monitor no disponible".into())
@@ -92,7 +92,7 @@ fn sample() -> Result<RgbImage> {
     c.set_font_size(32.);
     for row in 0..16 {
         c.move_to(120., 100. + row as f64 * 52.);
-        c.show_text("TextLens    Buenos días    Hello world    192.168.0.1")?;
+        c.show_text("Lenseye    Buenos días    Hello world    192.168.0.1")?;
     }
     drop(c);
     let bytes = surface.data()?;

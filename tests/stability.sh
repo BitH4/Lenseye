@@ -9,7 +9,7 @@ export XDG_SESSION_TYPE=x11 GSK_RENDERER=cairo GTK_A11Y=none GIO_USE_VFS=local O
 XDG_CONFIG_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'kill $(jobs -pr) 2>/dev/null || :; rm -rf "$XDG_CONFIG_HOME"' EXIT
-bin=${TEXTLENS_BIN:-target/debug/textlens}
+bin=${LENSEYE_BIN:-target/debug/lenseye}
 openbox &
 sleep .5
 xterm -T 'Stability' -fa 'DejaVu Sans Mono' -fs 24 -geometry 40x10+30+30 \
@@ -21,7 +21,7 @@ sleep 1
 [[ $("$bin" status) == residente ]]
 for i in {1..16}; do
     "$bin" capture
-    timeout 12 xdotool search --sync --onlyvisible --name '^TextLens .*Selecci' >/dev/null
+    timeout 12 xdotool search --sync --onlyvisible --name '^Lenseye .*Selecci' >/dev/null
     xdotool key Escape
     timeout 3 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == Stability ]]; do sleep .1; done'
     rss=$(awk '/^VmRSS:/ {print $2}' "/proc/$pid/status")

@@ -8,7 +8,7 @@ version = "0.1.0"
 rust-version = "1.92"
 
 [workspace.dependencies]
-textlens-core = { path = "crates/core" }
+lenseye-core = { path = "crates/core" }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tracing = "0.1"

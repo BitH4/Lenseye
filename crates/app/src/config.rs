@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, bail, ensure};
+use lenseye_capture::Target;
+use lenseye_core::CopyFormat;
+use lenseye_ocr::Profile;
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::PathBuf};
-use textlens_capture::Target;
-use textlens_core::CopyFormat;
-use textlens_ocr::Profile;
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -44,7 +44,7 @@ settings!(Ocr {
     engine: String = "tesseract".into(),
     languages: Vec<String> = default_models(),
     profile: Profile = Profile::Balanced,
-    preprocessing: textlens_ocr::Preprocessing = textlens_ocr::Preprocessing::Auto
+    preprocessing: lenseye_ocr::Preprocessing = lenseye_ocr::Preprocessing::Auto
 });
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -92,7 +92,7 @@ settings!(Keys {
 });
 
 fn default_models() -> Vec<String> {
-    let installed = textlens_ocr::languages();
+    let installed = lenseye_ocr::languages();
     let mut names: Vec<String> = ["spa", "eng"]
         .into_iter()
         .filter(|s| installed.iter().any(|l| l == s))
@@ -110,7 +110,7 @@ pub fn path() -> Result<PathBuf> {
         .filter(|p| p.is_absolute())
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
         .context("Falta HOME o XDG_CONFIG_HOME")?;
-    Ok(dir.join("textlens/config.toml"))
+    Ok(dir.join("lenseye/config.toml"))
 }
 
 impl Config {

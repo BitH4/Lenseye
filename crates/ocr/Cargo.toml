@@ -1,11 +1,11 @@
 [package]
-name = "textlens-ocr"
+name = "lenseye-ocr"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-textlens-core.workspace = true
+lenseye-core.workspace = true
 image.workspace = true
 serde.workspace = true
 tracing.workspace = true

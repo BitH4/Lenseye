@@ -1,13 +1,13 @@
 [package]
-name = "textlens"
+name = "lenseye"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-textlens-core.workspace = true
-textlens-ocr = { path = "../ocr" }
-textlens-capture = { path = "../capture", features = ["wayland"] }
+lenseye-core.workspace = true
+lenseye-ocr = { path = "../ocr" }
+lenseye-capture = { path = "../capture", features = ["wayland"] }
 image.workspace = true
 serde.workspace = true
 tracing.workspace = true

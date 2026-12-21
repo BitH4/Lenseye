@@ -1,9 +1,9 @@
-Package: textlens
+Package: lenseye
 Version: @VERSION@
 Section: graphics
 Priority: optional
 Architecture: @ARCH@
-Maintainer: TextLens <textlens@localhost>
+Maintainer: Lenseye <lenseye@localhost>
 Depends: libc6 (>= 2.38), libgcc-s1, libglib2.0-0t64 (>= 2.80), libcairo2, libgtk-4-1 (>= 4.8), libtesseract5, libleptonica6, libpipewire-0.3-0t64, tesseract-ocr-eng, tesseract-ocr-spa, dbus-session-bus | dbus-user-session
 Recommends: xdg-desktop-portal, pipewire, wireplumber
 Suggests: xdg-desktop-portal-gnome | xdg-desktop-portal-kde | xdg-desktop-portal-wlr

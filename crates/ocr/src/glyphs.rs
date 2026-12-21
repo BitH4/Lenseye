@@ -1,6 +1,6 @@
 //! Verificación local de glifos ambiguos sin corregir palabras ni repetir el OCR.
 use image::GrayImage;
-use textlens_core::{Rect, Transform, Unit};
+use lenseye_core::{Rect, Transform, Unit};
 
 pub(super) fn refine(gray: &GrayImage, map: Transform, units: &mut [Unit]) {
     for i in 0..units.len() {
@@ -141,7 +141,7 @@ fn classify(rows: &[u64], w: usize, symbol: &str) -> Option<&'static str> {
 mod tests {
     use super::*;
     use image::Luma;
-    use textlens_core::Path;
+    use lenseye_core::Path;
 
     #[test]
     fn verify_pixels_in_scaled_region() {

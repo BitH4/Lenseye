@@ -3,6 +3,8 @@ use crate::{Request, overlay::Overlay};
 use anyhow::{Result, bail};
 use gtk::{gio, glib, prelude::*};
 use image::RgbImage;
+use lenseye_core::{Document, Rect};
+use lenseye_ocr::{OcrEngine, Profile, Tesseract};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -12,14 +14,12 @@ use std::{
     },
     time::Instant,
 };
-use textlens_core::{Document, Rect};
-use textlens_ocr::{OcrEngine, Profile, Tesseract};
 
 pub struct Job {
     pub pixels: Arc<RgbImage>,
     pub region: Option<Rect>,
     pub profile: Profile,
-    pub filter: textlens_ocr::Preprocessing,
+    pub filter: lenseye_ocr::Preprocessing,
     pub languages: String,
     pub cancel: Arc<AtomicBool>,
     pub reply: async_channel::Sender<Result<Document>>,
@@ -155,7 +155,7 @@ impl Runtime {
                 shortcuts::listen(bindings, tx)
             };
             if let Err(e) = result {
-                tracing::warn!(%e,"Atajos globales no disponibles. Asigna «textlens capture» desde el escritorio")
+                tracing::warn!(%e,"Atajos globales no disponibles. Asigna «lenseye capture» desde el escritorio")
             }
         });
         let app = app.clone();
@@ -231,7 +231,7 @@ impl Runtime {
                 error => {
                     runtime.finish(id);
                     let message = match error {
-                        Ok((Err(e), _)) => format!("TextLens: {e:#}"),
+                        Ok((Err(e), _)) => format!("Lenseye: {e:#}"),
                         _ => "Error del hilo de captura".into(),
                     };
                     // Mantener la invocación hasta recibir el frame permite devolver
@@ -253,7 +253,7 @@ impl Runtime {
 
 pub fn run(payload: &str) -> Result<()> {
     let app = gtk::Application::builder()
-        .application_id("io.github.textlens.TextLens")
+        .application_id("io.github.lenseye.Lenseye")
         .flags(gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
     let runtime = Rc::new(Runtime::default());
@@ -319,9 +319,9 @@ pub fn run(payload: &str) -> Result<()> {
         }
         glib::ExitCode::SUCCESS
     });
-    let code = app.run_with_args(&["textlens", payload]);
+    let code = app.run_with_args(&["lenseye", payload]);
     if code != glib::ExitCode::SUCCESS || state.failed.get() {
-        bail!("No se pudo iniciar TextLens")
+        bail!("No se pudo iniciar Lenseye")
     }
     Ok(())
 }

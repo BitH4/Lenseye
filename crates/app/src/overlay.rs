@@ -5,6 +5,9 @@ use crate::{
 };
 use gtk::{gdk, glib, prelude::*};
 use image::RgbImage;
+use lenseye_capture::{Area, Frame};
+use lenseye_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
+use lenseye_ocr::Profile;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -14,9 +17,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use textlens_capture::{Area, Frame};
-use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
-use textlens_ocr::Profile;
 
 mod help;
 mod scan;
@@ -94,7 +94,7 @@ impl Overlay {
     ) {
         let window = gtk::ApplicationWindow::builder()
             .application(app)
-            .title("TextLens")
+            .title("Lenseye")
             .decorated(false)
             .build();
         let layer = gtk::Overlay::new();
@@ -225,7 +225,7 @@ impl Overlay {
 
     fn process(self: &Rc<Self>, profile: Profile) {
         if let Some(window) = self.window.upgrade() {
-            window.set_title(Some("TextLens"))
+            window.set_title(Some("Lenseye"))
         }
         self.phase.set(Phase::Recognizing);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -286,7 +286,7 @@ impl Overlay {
                     }
                     ui.document.replace(doc);
                     if let Some(window) = ui.window.upgrade() {
-                        window.set_title(Some("TextLens · Selección"))
+                        window.set_title(Some("Lenseye · Selección"))
                     }
                     if !ui.document.borrow().units().is_empty() {
                         ui.apply_pending();
@@ -314,7 +314,7 @@ impl Overlay {
         self.drag.set(None);
         self.region.set(None);
         if let Some(window) = self.window.upgrade() {
-            window.set_title(Some("TextLens · Región"));
+            window.set_title(Some("Lenseye · Región"));
         }
         self.message(hint);
         self.canvas.queue_draw();

@@ -1,11 +1,11 @@
-.TH TEXTLENS 1 "2026-12" "TextLens 0.1" "Aplicaciones de escritorio"
+.TH LENSEYE 1 "2026-12" "Lenseye 0.1.0" "Aplicaciones de escritorio"
 .SH NOMBRE
-textlens \- seleccionar y copiar texto visible mediante reconocimiento local
+lenseye \- seleccionar y copiar texto visible mediante reconocimiento local
 .SH SINOPSIS
-.B textlens
+.B lenseye
 .RI [ capture " [opciones] | " open " imagen [opciones] | " daemon " | " status " | " stop ]
 .br
-.B textlens
+.B lenseye
 .RI "doctor [\-\-json] | config [\-\-init] | benchmark [\-\-capture]"
 .SH DESCRIPCIÓN
 Captura una imagen estática antes de presentar la ventana GTK4.
@@ -67,10 +67,10 @@ Q muestra el primer QR o código de barras legible para revisarlo antes de copia
 Clic derecho: formatos, acciones de copia, edición y búsqueda.
 F1 o el botón Atajos de la esquina superior derecha muestran los atajos configurados.
 .SH CONFIGURACIÓN
-.B textlens config
+.B lenseye config
 muestra los valores efectivos.
-.B textlens config \-\-init
-crea $XDG_CONFIG_HOME/textlens/config.toml (por defecto ~/.config/textlens/config.toml)
+.B lenseye config \-\-init
+crea $XDG_CONFIG_HOME/lenseye/config.toml (por defecto ~/.config/lenseye/config.toml)
 sin reemplazar un archivo existente. Reinicia el residente tras cambiar atajos.
 .PP
 En [ocr], languages es una lista de modelos, por ejemplo ["spa","eng"].
@@ -87,7 +87,7 @@ incluso si se desactiva.
 [shortcuts] define capture, region y quick_copy: Super+Shift+T, R y C,
 respectivamente. Una cadena vacía deshabilita un registro global.
 Si el escritorio reserva la combinación, asigna el comando directamente;
-por ejemplo en Sway: bindsym $mod+Shift+t exec textlens capture.
+por ejemplo en Sway: bindsym $mod+Shift+t exec lenseye capture.
 .SH INSTALACIÓN EN DEBIAN 13
 Se requiere Rust estable 1.92 o posterior con Cargo. Desde la raíz del código:
 .nf
@@ -95,7 +95,7 @@ sudo sh packaging/debian/dependencies.sh build
 sudo sh packaging/debian/dependencies.sh runtime
 cargo build \-\-locked \-\-workspace \-\-release
 sh packaging/debian/build.sh
-sudo apt install ./target/debian/textlens_0.1.0_amd64.deb
+sudo apt install ./target/debian/lenseye_0.1.0_amd64.deb
 .fi
 El script de dependencias separa compilación, ejecución y pruebas (test).
 Para Wayland instala PipeWire, WirePlumber, xdg-desktop-portal y el proveedor
@@ -104,13 +104,13 @@ equivalentes de GTK4, GLib 2.80, Tesseract 5, Leptonica y PipeWire, y libclang.
 .PP
 El paquete proporciona autocompletado en Bash y Zsh y un servicio opcional:
 .nf
-systemctl \-\-user enable \-\-now textlens.service
+systemctl \-\-user enable \-\-now lenseye.service
 .fi
 Para desinstalar, deshabilita el servicio si está activo y elimina el paquete:
 .nf
-systemctl \-\-user disable \-\-now textlens.service
-textlens stop
-sudo apt remove textlens
+systemctl \-\-user disable \-\-now lenseye.service
+lenseye stop
+sudo apt remove lenseye
 .fi
 .SH PRIVACIDAD
 No hay telemetría, historial, descarga de modelos ni archivos de captura.

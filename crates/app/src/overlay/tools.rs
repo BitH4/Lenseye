@@ -4,11 +4,11 @@ use gtk::{
     glib,
     prelude::*,
 };
+use lenseye_core::{CopyFormat, Selection};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use textlens_core::{CopyFormat, Selection};
 
 pub(super) struct Tools {
     bar: gtk::Box,
@@ -252,7 +252,7 @@ impl Overlay {
         self.button(&row, "Buscar", |ui| ui.find());
         self.button(&row, "Cerrar", |ui| ui.dismiss());
         let raw = self.selection.borrow().text(&doc, CopyFormat::Raw);
-        if let Some(entity) = textlens_core::identify(&raw) {
+        if let Some(entity) = lenseye_core::identify(&raw) {
             let value = entity.value.to_owned();
             self.button(
                 &self.tools.bar,

@@ -7,11 +7,11 @@ mod shortcuts;
 use anyhow::{Context, Result, bail};
 use clap::{CommandFactory, Parser, Subcommand};
 use config::Config;
+use lenseye_capture::{Frame, x11::Screen};
+use lenseye_core::CopyFormat;
+use lenseye_ocr::Profile;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use textlens_capture::{Frame, x11::Screen};
-use textlens_core::CopyFormat;
-use textlens_ocr::Profile;
 
 #[derive(Parser)]
 #[command(
@@ -110,7 +110,7 @@ impl Request {
             });
         }
         if self.config.wayland()? {
-            return Ok(textlens_capture::wayland::capture()?);
+            return Ok(lenseye_capture::wayland::capture()?);
         }
         Ok(Screen::connect()?.capture(
             self.config.target()?,
@@ -145,7 +145,7 @@ fn main() -> Result<()> {
             clap_complete::generate(
                 shell,
                 &mut Cli::command(),
-                "textlens",
+                "lenseye",
                 &mut std::io::stdout(),
             );
             return Ok(());

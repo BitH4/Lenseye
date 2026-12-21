@@ -1,7 +1,7 @@
 //! Descarta controles gráficos antes de construir el índice de selección.
 use image::RgbImage;
+use lenseye_core::{Rect, Unit};
 use std::ops::Range;
-use textlens_core::{Rect, Unit};
 
 pub(super) struct Word {
     pub range: Range<usize>,
@@ -143,7 +143,7 @@ fn trim_icon(frame: &RgbImage, word: &Word, first: &mut Unit, second: &mut Unit)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use textlens_core::{CopyFormat, Document, Path};
+    use lenseye_core::{CopyFormat, Document, Path};
 
     // Simula la salida de Tesseract; su segmentación de iconos varía según el modelo.
     fn document(frame: &RgbImage, tokens: &[(&str, f64, f64, f64, f32)]) -> Document {

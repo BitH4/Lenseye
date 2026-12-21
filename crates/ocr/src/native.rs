@@ -1,6 +1,7 @@
 use super::screen::{self, Word};
 use super::{OcrEngine, OcrError, Preprocessing, Profile, languages, prepare};
 use image::RgbImage;
+use lenseye_core::{Document, Path, Rect, Transform, Unit};
 use std::{
     ffi::{CStr, CString, c_void},
     ptr,
@@ -8,7 +9,6 @@ use std::{
     time::Instant,
 };
 use tesseract_sys as api;
-use textlens_core::{Document, Path, Rect, Transform, Unit};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub struct Tesseract(*mut api::TessBaseAPI, Preprocessing);

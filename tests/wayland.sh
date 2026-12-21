@@ -39,13 +39,13 @@ gm convert -size 1280x720 xc:white -font /usr/share/fonts/truetype/dejavu/DejaVu
     -pointsize 48 -fill black -draw 'text 160,100 "Hello world"' "$HOME/test.png"
 swaybg -i "$HOME/test.png" &
 sleep 2
-bin=${TEXTLENS_BIN:-target/debug/textlens}
+bin=${LENSEYE_BIN:-target/debug/lenseye}
 "$bin" daemon &
 sleep 1
 [[ $("$bin" status) == residente ]]
 "$bin" capture
 sleep 4
-swaymsg -t get_tree | grep -q TextLens
+swaymsg -t get_tree | grep -q Lenseye
 wtype -M ctrl -k a -k c -m ctrl
 sleep 1
 [[ $(timeout 2 wl-paste -n) == 'Hello world' ]]

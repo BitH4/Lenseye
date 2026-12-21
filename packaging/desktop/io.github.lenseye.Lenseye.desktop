@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
-Name=TextLens
+Name=Lenseye
 Comment=Select and copy text from the screen
 Comment[es]=Selecciona y copia texto de la pantalla
-Icon=io.github.textlens.TextLens
-Exec=textlens capture
+Icon=io.github.lenseye.Lenseye
+Exec=lenseye capture
 Terminal=false
 Categories=Utility;
 Keywords=OCR;Text;Screen;
@@ -14,9 +14,9 @@ Actions=Region;Quick;
 [Desktop Action Region]
 Name=Select region
 Name[es]=Seleccionar región
-Exec=textlens capture --region
+Exec=lenseye capture --region
 
 [Desktop Action Quick]
 Name=Quick copy
 Name[es]=Copia rápida
-Exec=textlens capture --quick
+Exec=lenseye capture --quick

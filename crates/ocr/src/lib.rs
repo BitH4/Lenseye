@@ -4,10 +4,10 @@ mod glyphs;
 mod native;
 mod screen;
 use image::{GrayImage, RgbImage, imageops};
+use lenseye_core::{Document, Rect, Transform};
 pub use native::{Tesseract, version};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::atomic::AtomicBool, time::Instant};
-use textlens_core::{Document, Rect, Transform};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

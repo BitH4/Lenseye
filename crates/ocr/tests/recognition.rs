@@ -1,8 +1,8 @@
 use cairo::{Context, Format, ImageSurface};
 use image::{Rgb, RgbImage};
+use lenseye_core::{CopyFormat, Rect};
+use lenseye_ocr::{OcrEngine, OcrError, Profile, Tesseract};
 use std::sync::atomic::AtomicBool;
-use textlens_core::{CopyFormat, Rect};
-use textlens_ocr::{OcrEngine, OcrError, Profile, Tesseract};
 
 fn render(text: &str, background: f64, ink: f64) -> RgbImage {
     let mut surface = ImageSurface::create(Format::Rgb24, 900, 120).unwrap();

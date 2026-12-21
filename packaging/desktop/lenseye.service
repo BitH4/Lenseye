@@ -1,11 +1,11 @@
 [Unit]
-Description=TextLens — OCR local interactivo
+Description=Lenseye — OCR local interactivo
 PartOf=graphical-session.target
 After=graphical-session-pre.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/textlens daemon
+ExecStart=/usr/bin/lenseye daemon
 Environment=OMP_THREAD_LIMIT=1
 Restart=on-failure
 RestartSec=5

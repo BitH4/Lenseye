@@ -1,4 +1,4 @@
-use textlens_core::*;
+use lenseye_core::*;
 
 fn sample() -> Document {
     let unit = |line, word, x, y, text: &str| Unit {

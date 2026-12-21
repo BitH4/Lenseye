@@ -10,7 +10,7 @@ unset OMP_THREAD_LIMIT
 XDG_CONFIG_HOME=$(mktemp -d)
 export XDG_CONFIG_HOME
 trap 'kill $(jobs -pr) 2>/dev/null || :; rm -rf "$XDG_CONFIG_HOME"' EXIT
-bin=${TEXTLENS_BIN:-target/debug/textlens}
+bin=${LENSEYE_BIN:-target/debug/lenseye}
 if [[ ${WM:-openbox} == bspwm ]]; then
     bspwm -c /bin/true &
 else
@@ -29,11 +29,11 @@ drag() {
 }
 check() {
     sleep .4
-    [[ $(xdotool getactivewindow getwindowname) != TextLens* ]]
+    [[ $(xdotool getactivewindow getwindowname) != Lenseye* ]]
     [[ $(timeout 3 xclip -selection clipboard -out) == "$1" ]]
 }
 ready() {
-    timeout 12 xdotool search --sync --onlyvisible --name '^TextLens .*Selecci' >/dev/null
+    timeout 12 xdotool search --sync --onlyvisible --name '^Lenseye .*Selecci' >/dev/null
 }
 copied() {
     timeout 6 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
@@ -42,7 +42,7 @@ copied() {
 kept() {
     ready
     sleep .2
-    [[ $(xdotool getactivewindow getwindowname) == TextLens* ]]
+    [[ $(xdotool getactivewindow getwindowname) == Lenseye* ]]
     [[ $(timeout 3 xclip -selection clipboard -out) == "$1" ]]
 }
 exit_capture() {
@@ -57,8 +57,8 @@ same_frame() {
     # Al recomponer transparencias, Cairo puede redondear un canal en ±1/255.
     gm compare -metric PAE -maximum-error 0.004 "$XDG_CONFIG_HOME/$1" "$XDG_CONFIG_HOME/$2" >/dev/null
 }
-mkdir -p "$XDG_CONFIG_HOME/textlens"
-printf '[general]\nclose_after_copy=true\n[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/textlens/config.toml"
+mkdir -p "$XDG_CONFIG_HOME/lenseye"
+printf '[general]\nclose_after_copy=true\n[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/lenseye/config.toml"
 "$bin" daemon &
 sleep .7
 [[ $("$bin" status) == residente ]]
@@ -112,20 +112,20 @@ sleep .5
 drag 0 1 309 88
 copied $'Hello world\nHola mundo'
 "$bin" capture --profile accurate
-timeout 8 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
+timeout 8 xdotool search --sync --onlyvisible --name '^Lenseye' >/dev/null
 xdotool key Escape
 sleep 1
 check $'Hello world\nHola mundo'
 # Las acciones enviadas desde el primer frame no deben perderse mientras llega el OCR.
 "$bin" capture
-timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
+timeout 5 xdotool search --sync --onlyvisible --name '^Lenseye' >/dev/null
 xdotool mousemove "$((X+40))" "$((Y+23))" click 1 key ctrl+c
 kept 'Hello world'
 exit_capture
 "$bin" capture --profile accurate
-timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
+timeout 5 xdotool search --sync --onlyvisible --name '^Lenseye' >/dev/null
 xdotool key r
-timeout 3 xdotool search --sync --onlyvisible --name '^TextLens .*Regi' >/dev/null
+timeout 3 xdotool search --sync --onlyvisible --name '^Lenseye .*Regi' >/dev/null
 drag 0 1 309 88
 xdotool key ctrl+shift+c
 kept $'Hello world\nHola mundo'
@@ -149,13 +149,13 @@ xdotool type 'Edited locally'
 xdotool key ctrl+Return
 check 'Edited locally'
 for format in QRCODE CODE128; do
-    zint -b "$format" --quietzones --scale=4 -d 'TextLens123' -o "$XDG_CONFIG_HOME/code.png"
+    zint -b "$format" --quietzones --scale=4 -d 'Lenseye123' -o "$XDG_CONFIG_HOME/code.png"
     "$bin" open "$XDG_CONFIG_HOME/code.png"
     ready
     xdotool key q
     sleep 1
     xdotool key ctrl+Return
-    check 'TextLens123'
+    check 'Lenseye123'
 done
 # Con el residente activo, Ctrl+C sigue siendo SIGINT en la terminal enfocada.
 xterm -T Interrupt -e sh -c 'trap "touch $XDG_CONFIG_HOME/interrupted; exit" INT; while :; do sleep .1; done' &
