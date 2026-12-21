@@ -60,6 +60,7 @@ tres segundos, arrastra sobre una zona menor y pulsa Ctrl+C.
 Mayús+clic o Mayús+flechas extienden la selección. Alt+arrastre selecciona
 un rectángulo si el gestor de ventanas no consume la combinación.
 Ctrl+A selecciona todo. Ctrl+C copia; Ctrl+Mayús+C copia sin unir líneas.
+Ambos mantienen la captura abierta. Esc cierra la captura o el panel activo.
 Intro copia y cierra. Ctrl+F busca, Intro y Mayús+Intro recorren resultados.
 Ctrl+E edita; Ctrl+Intro confirma la edición. R vuelve a reconocer una región.
 Q muestra el primer QR o código de barras legible para revisarlo antes de copiar.
@@ -76,7 +77,8 @@ preprocessing acepta auto, grayscale, invert, adaptive o denoise.
 En [selection], copy_format acepta raw, smart, single_line, code o table.
 En [capture], monitor admite "cursor", "desktop" o un índice entre comillas.
 prefer_shared_memory solicita MIT-SHM 1.2 con alternativa GetImage.
-En [general], close_after_copy controla el cierre y resident habilita el residente.
+En [general], close_after_copy controla el cierre al confirmar una edición o
+copiar desde el menú de formatos. El ajuste resident habilita el residente.
 strict_privacy es verdadero por defecto; ambas rutas se mantienen en memoria
 incluso si se desactiva.
 .PP

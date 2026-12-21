@@ -59,6 +59,10 @@ pub fn parse(settings: &Shortcuts) -> Result<Vec<Binding>> {
             "El atajo debe incluir Ctrl, Alt o Super: {shortcut}"
         );
         ensure!(
+            key != b'c' || mask != u16::from(ModMask::CONTROL),
+            "Ctrl+C está reservado para la copia local"
+        );
+        ensure!(
             !bindings.iter().any(|b| b.key == key && b.mask == mask),
             "Atajo duplicado: {shortcut}"
         );
@@ -299,5 +303,7 @@ fn reject_conflicts() {
     };
     assert!(parse(&keys).is_err());
     keys.capture = "t".into();
+    assert!(parse(&keys).is_err());
+    keys.capture = "CTRL+C".into();
     assert!(parse(&keys).is_err());
 }

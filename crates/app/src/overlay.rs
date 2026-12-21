@@ -190,7 +190,7 @@ impl Overlay {
         window.present();
         ui.canvas.grab_focus();
         if ui.request.region {
-            ui.guide("Arrastra para seleccionar una región · Esc para cancelar");
+            ui.message("Arrastra para seleccionar una región · Esc para cancelar");
         } else {
             ui.process(ui.request.config.ocr.profile);
         }
@@ -198,18 +198,14 @@ impl Overlay {
 
     fn message(&self, text: &str) {
         if let Some(scan) = &self.scan {
-            scan.hide()
-        }
-        self.status.set_text(text);
-        self.status.set_visible(!text.is_empty());
-    }
-
-    fn guide(&self, text: &str) {
-        if let Some(scan) = &self.scan {
-            self.status.set_visible(false);
-            scan.guide(text);
+            scan.guide(if text.is_empty() {
+                "Haz clic o arrastra para seleccionar texto"
+            } else {
+                text
+            });
         } else {
-            self.message(text)
+            self.status.set_text(text);
+            self.status.set_visible(!text.is_empty());
         }
     }
 
@@ -281,10 +277,6 @@ impl Overlay {
                     ui.phase.set(Phase::Interactive);
                     if doc.units().is_empty() {
                         ui.message("Sin texto · R para elegir otra región · Esc para salir");
-                    } else if ui.pending.get().is_none()
-                        && let Some(scan) = &ui.scan
-                    {
-                        scan.guide("Haz clic o arrastra para seleccionar texto");
                     } else {
                         ui.message("");
                     }
@@ -320,7 +312,7 @@ impl Overlay {
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some("TextLens · Región"));
         }
-        self.guide(hint);
+        self.message(hint);
         self.canvas.queue_draw();
     }
 
@@ -373,7 +365,7 @@ impl Overlay {
             let result = self.runtime.copy(&window, &text);
             self.phase.set(Phase::Interactive);
             match result {
-                Ok(()) if close || self.request.config.general.close_after_copy => window.close(),
+                Ok(()) if close => window.close(),
                 Ok(()) => self.message("Texto copiado"),
                 Err(e) => self.message(&e.to_string()),
             }
@@ -385,13 +377,22 @@ impl Overlay {
         window.connect_close_request(move |_| {
             ui.phase.set(Phase::Closed);
             if let Some(scan) = &ui.scan {
-                scan.hide()
+                scan.stop()
             }
             ui.cancel_ocr();
             ui.runtime.finish(ui.id);
             glib::Propagation::Proceed
         });
         let ui = self;
+        window.connect_is_active_notify(glib::clone!(
+            #[weak]
+            ui,
+            move |window| {
+                if !window.is_active() {
+                    ui.pending_copy.set(None);
+                }
+            }
+        ));
         self.canvas.add_tick_callback(glib::clone!(
             #[weak]
             ui,
@@ -504,13 +505,8 @@ impl Overlay {
                 state,
             }));
             self.pending_copy.set(None);
-            self.guide("Reconociendo la selección…");
+            self.message("Reconociendo la selección…");
             return;
-        }
-        if self.phase.get() != Phase::Processing
-            && let Some(scan) = &self.scan
-        {
-            scan.hide()
         }
         self.dismiss();
         self.drag.set(None);
@@ -520,6 +516,9 @@ impl Overlay {
         }
         if self.phase.get() != Phase::Interactive {
             return;
+        }
+        if !self.document.borrow().units().is_empty() {
+            self.message("");
         }
         let doc = self.document.borrow();
         let mut selection = self.selection.borrow_mut();
@@ -617,7 +616,7 @@ impl Overlay {
                 }
                 Some(Local::Copy | Local::Raw | Local::Accept) if self.pending.get().is_some() => {
                     self.pending_copy.set(action);
-                    self.guide("Copiando la selección…");
+                    self.message("Copiando la selección…");
                 }
                 _ => (),
             }
@@ -627,9 +626,6 @@ impl Overlay {
             return;
         }
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
-        if let Some(scan) = &self.scan {
-            scan.hide()
-        }
         let doc = self.document.borrow();
         match action {
             Some(Local::Barcode) => self.read_code(),

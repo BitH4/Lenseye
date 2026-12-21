@@ -39,12 +39,22 @@ copied() {
     timeout 6 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
     check "$1"
 }
+kept() {
+    ready
+    sleep .2
+    [[ $(xdotool getactivewindow getwindowname) == TextLens* ]]
+    [[ $(timeout 3 xclip -selection clipboard -out) == "$1" ]]
+}
+exit_capture() {
+    xdotool key Escape
+    timeout 3 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
+}
 snapshot() {
     sleep .15
     gm import -window root -depth 8 "rgb:$XDG_CONFIG_HOME/$1"
 }
 mkdir -p "$XDG_CONFIG_HOME/textlens"
-printf '[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/textlens/config.toml"
+printf '[general]\nclose_after_copy=true\n[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/textlens/config.toml"
 "$bin" daemon &
 sleep .7
 [[ $("$bin" status) == residente ]]
@@ -53,8 +63,10 @@ grep -q 'Monitor' "$XDG_CONFIG_HOME/error"
 xdotool key Caps_Lock Num_Lock super+shift+t
 ready
 xdotool key Caps_Lock Num_Lock
+snapshot initial
 xdotool mousemove "$((X+360))" "$((Y+140))" click 1
 snapshot blank
+cmp "$XDG_CONFIG_HOME/initial" "$XDG_CONFIG_HOME/blank"
 xdotool mousemove "$((X+40))" "$((Y+23))"
 snapshot hover
 cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/hover"
@@ -66,17 +78,19 @@ snapshot cleared
 cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/cleared"
 xdotool mousemove "$((X+40))" "$((Y+23))" click 1 mousemove "$((X+40))" "$((Y+63))"
 xdotool key ctrl+c
-check 'Hello world'
-"$bin" capture
-ready
+kept 'Hello world'
+xdotool mousemove "$((X+40))" "$((Y+63))" click 1 key ctrl+c
+kept 'Hola mundo'
 drag 8 23 93 23
 xdotool key ctrl+c
-check Hello
+kept Hello
+exit_capture
 "$bin" capture --monitor 0
 ready
 drag 204 63 136 23
 xdotool key ctrl+shift+c
-check $'world\nHola mundo'
+kept $'world\nHola mundo'
+exit_capture
 "$bin" capture --quick
 sleep .5
 drag 0 1 309 88
@@ -90,14 +104,16 @@ check $'Hello world\nHola mundo'
 "$bin" capture --profile accurate
 timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
 xdotool mousemove "$((X+40))" "$((Y+23))" click 1 key ctrl+c
-copied 'Hello world'
+kept 'Hello world'
+exit_capture
 "$bin" capture --profile accurate
 timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
 xdotool key r
 timeout 3 xdotool search --sync --onlyvisible --name '^TextLens .*Regi' >/dev/null
 drag 0 1 309 88
 xdotool key ctrl+shift+c
-copied $'Hello world\nHola mundo'
+kept $'Hello world\nHola mundo'
+exit_capture
 gm convert -size 700x300 xc:white -font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
     -pointsize 40 -fill black -draw 'text 80,120 "Hola mundo Hello world"' "$XDG_CONFIG_HOME/sample.png"
 "$bin" open "$XDG_CONFIG_HOME/sample.png"
@@ -105,7 +121,9 @@ ready
 xdotool key ctrl+f
 xdotool type world
 xdotool key ctrl+c
-check world
+kept world
+xdotool key Escape
+exit_capture
 "$bin" capture --region
 sleep .5
 drag 0 1 309 88
@@ -123,6 +141,11 @@ for format in QRCODE CODE128; do
     xdotool key ctrl+Return
     check 'TextLens123'
 done
+# Con el residente activo, Ctrl+C sigue siendo SIGINT en la terminal enfocada.
+xterm -T Interrupt -e sh -c 'trap "touch $XDG_CONFIG_HOME/interrupted; exit" INT; while :; do sleep .1; done' &
+timeout 5 xdotool search --sync --onlyvisible --name '^Interrupt$' windowactivate --sync
+xdotool key ctrl+c
+timeout 3 bash -c 'until [[ -e "$XDG_CONFIG_HOME/interrupted" ]]; do sleep .1; done'
 "$bin" stop
 sleep .3
 [[ $("$bin" status) == inactivo ]]

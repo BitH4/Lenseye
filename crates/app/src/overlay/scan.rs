@@ -9,7 +9,6 @@ use std::{
 };
 
 pub(super) struct Scan {
-    layer: gtk::Overlay,
     top: gtk::Box,
     hint: gtk::Label,
     sweep: DrawingArea,
@@ -19,10 +18,7 @@ pub(super) struct Scan {
 
 impl Scan {
     pub fn new(parent: &gtk::Overlay) -> Self {
-        let layer = gtk::Overlay::builder()
-            .can_target(false)
-            .visible(false)
-            .build();
+        let layer = gtk::Overlay::builder().can_target(false).build();
         let frame = DrawingArea::builder().hexpand(true).vexpand(true).build();
         frame.set_draw_func(|_, ctx, w, h| draw_frame(ctx, w as f64, h as f64));
         layer.set_child(Some(&frame));
@@ -37,7 +33,6 @@ impl Scan {
         layer.add_overlay(&bottom);
         parent.add_overlay(&layer);
         Self {
-            layer,
             top,
             hint,
             sweep,
@@ -47,13 +42,12 @@ impl Scan {
     }
 
     pub fn begin(&self, refine: &str) {
-        self.hide();
+        self.stop();
         self.hint.set_text(&format!(
             "Haz clic en el texto · {refine} para elegir una región"
         ));
         self.top.set_visible(true);
         self.sweep.set_visible(true);
-        self.layer.set_visible(true);
         let start = Instant::now();
         let last = Cell::new(0);
         let position = self.position.clone();
@@ -72,18 +66,16 @@ impl Scan {
     }
 
     pub fn guide(&self, text: &str) {
-        self.hide();
+        self.stop();
         self.top.set_visible(false);
         self.sweep.set_visible(false);
         self.hint.set_text(text);
-        self.layer.set_visible(true);
     }
 
-    pub fn hide(&self) {
+    pub fn stop(&self) {
         if let Some(tick) = self.tick.take() {
             tick.remove()
         }
-        self.layer.set_visible(false);
     }
 }
 
