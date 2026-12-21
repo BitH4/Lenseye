@@ -46,9 +46,11 @@ impl Scan {
         }
     }
 
-    pub fn begin(&self) {
+    pub fn begin(&self, refine: &str) {
         self.hide();
-        self.hint.set_text("Enfoque el texto para escanear");
+        self.hint.set_text(&format!(
+            "Haz clic en el texto · {refine} para elegir una región"
+        ));
         self.top.set_visible(true);
         self.sweep.set_visible(true);
         self.layer.set_visible(true);

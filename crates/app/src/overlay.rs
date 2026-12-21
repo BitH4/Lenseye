@@ -12,7 +12,7 @@ use std::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
 use textlens_capture::{Area, Frame};
 use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
@@ -26,11 +26,23 @@ use tools::Tools;
 #[derive(Clone, Copy, PartialEq)]
 enum Phase {
     Region,
+    Recognizing,
     Processing,
     Interactive,
     Copying,
     Error,
     Closed,
+}
+
+#[derive(Clone, Copy)]
+enum Pending {
+    All,
+    Pointer {
+        origin: Point,
+        end: Option<Point>,
+        count: i32,
+        state: gdk::ModifierType,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -60,7 +72,9 @@ pub struct Overlay {
     id: u64,
     start: Instant,
     phase: Cell<Phase>,
-    cancel: Arc<AtomicBool>,
+    cancel: RefCell<Option<Arc<AtomicBool>>>,
+    pending: Cell<Option<Pending>>,
+    pending_copy: Cell<Option<Local>>,
     document: RefCell<Document>,
     selection: RefCell<Selection>,
     drag: Cell<Option<Drag>>,
@@ -137,7 +151,9 @@ impl Overlay {
             id,
             start,
             phase: Cell::new(Phase::Region),
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: RefCell::default(),
+            pending: Cell::default(),
+            pending_copy: Cell::default(),
             document: RefCell::default(),
             selection: RefCell::default(),
             drag: Cell::new(None),
@@ -211,10 +227,14 @@ impl Overlay {
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some("TextLens"))
         }
-        self.phase.set(Phase::Processing);
+        self.phase.set(Phase::Recognizing);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.cancel.replace(Some(cancel.clone()));
+        self.pending.set(self.region.get().map(|_| Pending::All));
+        self.pending_copy.set(None);
         if let Some(scan) = &self.scan {
             self.status.set_visible(false);
-            scan.begin();
+            scan.begin(&self.request.config.keys.refine);
         } else {
             self.message("Reconociendo texto…")
         }
@@ -228,20 +248,30 @@ impl Overlay {
             profile,
             filter: self.request.config.ocr.preprocessing,
             languages: self.request.config.ocr.languages.join("+"),
-            cancel: self.cancel.clone(),
+            cancel: cancel.clone(),
             reply,
         };
         if let Err(e) = self.runtime.submit(job) {
+            self.cancel_ocr();
             self.error(&e.to_string());
             return;
         }
         let weak = Rc::downgrade(self);
         glib::spawn_future_local(async move {
-            let result = rx.recv().await;
+            let result = glib::future_with_timeout(Duration::from_secs(3), rx.recv()).await;
             let Some(ui) = weak.upgrade() else { return };
-            if ui.phase.get() != Phase::Processing {
+            // Un resultado tardío nunca debe reemplazar el de una región nueva.
+            if cancel.load(Ordering::Relaxed) || ui.phase.get() != Phase::Recognizing {
                 return;
             }
+            let Ok(result) = result else {
+                ui.choose_region(&format!(
+                    "Arrastra sobre una zona más pequeña · {} para copiar",
+                    ui.request.config.keys.copy
+                ));
+                return;
+            };
+            ui.cancel.take();
             match result {
                 Ok(Ok(doc)) => {
                     tracing::info!(
@@ -251,7 +281,9 @@ impl Overlay {
                     ui.phase.set(Phase::Interactive);
                     if doc.units().is_empty() {
                         ui.message("Sin texto · R para elegir otra región · Esc para salir");
-                    } else if let Some(scan) = &ui.scan {
+                    } else if ui.pending.get().is_none()
+                        && let Some(scan) = &ui.scan
+                    {
                         scan.guide("Haz clic o arrastra para seleccionar texto");
                     } else {
                         ui.message("");
@@ -260,9 +292,8 @@ impl Overlay {
                     if let Some(window) = ui.window.upgrade() {
                         window.set_title(Some("TextLens · Selección"))
                     }
-                    if ui.request.quick && !ui.document.borrow().units().is_empty() {
-                        ui.selection.replace(ui.document.borrow().all());
-                        ui.copy(false, true);
+                    if !ui.document.borrow().units().is_empty() {
+                        ui.apply_pending();
                     }
                     ui.canvas.queue_draw();
                 }
@@ -270,6 +301,56 @@ impl Overlay {
                 Err(_) => ui.error("El motor OCR se interrumpió"),
             }
         });
+    }
+
+    fn cancel_ocr(&self) {
+        if let Some(cancel) = self.cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.pending.set(None);
+        self.pending_copy.set(None);
+    }
+
+    fn choose_region(&self, hint: &str) {
+        self.cancel_ocr();
+        self.phase.set(Phase::Region);
+        self.selection.replace(Selection::Empty);
+        self.drag.set(None);
+        self.region.set(None);
+        if let Some(window) = self.window.upgrade() {
+            window.set_title(Some("TextLens · Región"));
+        }
+        self.guide(hint);
+        self.canvas.queue_draw();
+    }
+
+    fn apply_pending(&self) {
+        if self.request.quick {
+            self.selection.replace(self.document.borrow().all());
+            self.copy(false, true);
+            return;
+        }
+        match self.pending.take() {
+            Some(Pending::All) => {
+                self.selection.replace(self.document.borrow().all());
+            }
+            Some(Pending::Pointer {
+                origin,
+                end,
+                count,
+                state,
+            }) => {
+                self.press(origin, count, state);
+                if let Some(end) = end {
+                    self.motion(end);
+                    self.drag.set(None);
+                }
+            }
+            None => return,
+        }
+        if let Some(action) = self.pending_copy.take() {
+            self.copy(action == Local::Raw, action == Local::Accept);
+        }
     }
 
     fn error(&self, text: &str) {
@@ -306,7 +387,7 @@ impl Overlay {
             if let Some(scan) = &ui.scan {
                 scan.hide()
             }
-            ui.cancel.store(true, Ordering::Relaxed);
+            ui.cancel_ocr();
             ui.runtime.finish(ui.id);
             glib::Propagation::Proceed
         });
@@ -367,19 +448,34 @@ impl Overlay {
             ui,
             move |_, _, x, y| {
                 let p = ui.transform().inverse((x, y));
+                if ui.phase.get() == Phase::Recognizing {
+                    if let Some(Pending::Pointer {
+                        origin,
+                        count,
+                        state,
+                        ..
+                    }) = ui.pending.get()
+                    {
+                        ui.pending.set(Some(Pending::Pointer {
+                            origin,
+                            count,
+                            state,
+                            end: Some(p),
+                        }));
+                    }
+                    return;
+                }
                 ui.motion(p);
                 if let Some(Drag::Region(_)) = ui.drag.take()
                     && let Some(r) = ui.region.get()
                     && r.w >= 3.
                     && r.h >= 3.
                 {
-                    ui.process(
-                        if ui.request.region && ui.document.borrow().units().is_empty() {
-                            ui.request.config.ocr.profile
-                        } else {
-                            Profile::Accurate
-                        },
-                    );
+                    ui.process(if ui.document.borrow().units().is_empty() {
+                        ui.request.config.ocr.profile
+                    } else {
+                        Profile::Accurate
+                    });
                 }
             }
         ));
@@ -400,6 +496,17 @@ impl Overlay {
     }
 
     fn press(&self, p: Point, count: i32, state: gdk::ModifierType) {
+        if self.phase.get() == Phase::Recognizing {
+            self.pending.set(Some(Pending::Pointer {
+                origin: p,
+                end: None,
+                count,
+                state,
+            }));
+            self.pending_copy.set(None);
+            self.guide("Reconociendo la selección…");
+            return;
+        }
         if self.phase.get() != Phase::Processing
             && let Some(scan) = &self.scan
         {
@@ -499,6 +606,23 @@ impl Overlay {
             self.message(&format!("Clic: frase · Arrastra: selección parcial · Doble clic: palabra · Triple: línea · Alt: rectángulo\n{}: todo · {}: copiar · {}: buscar · {}: editar\n{}: región precisa · {}: QR o barras · Clic derecho: formatos · {}: cerrar",k.select_all,k.copy,k.search,k.edit,k.refine,k.barcode,k.cancel));
             return;
         }
+        if self.phase.get() == Phase::Recognizing {
+            match action {
+                Some(Local::Refine) => {
+                    self.choose_region("Arrastra sobre el texto para reconocer solo esa zona")
+                }
+                Some(Local::All) => {
+                    self.pending.set(Some(Pending::All));
+                    self.pending_copy.set(None);
+                }
+                Some(Local::Copy | Local::Raw | Local::Accept) if self.pending.get().is_some() => {
+                    self.pending_copy.set(action);
+                    self.guide("Copiando la selección…");
+                }
+                _ => (),
+            }
+            return;
+        }
         if self.phase.get() != Phase::Interactive {
             return;
         }
@@ -518,11 +642,7 @@ impl Overlay {
             Some(Local::Raw) => self.copy(true, false),
             Some(Local::Accept) => self.copy(false, true),
             Some(Local::Refine) => {
-                self.phase.set(Phase::Region);
-                self.selection.replace(Selection::Empty);
-                self.drag.set(None);
-                self.region.set(None);
-                self.guide("Selecciona una región para reconocer con mayor precisión");
+                self.choose_region("Selecciona una región para reconocer con mayor precisión");
             }
             None if matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
                 && !doc.units().is_empty() =>

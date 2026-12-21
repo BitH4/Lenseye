@@ -96,14 +96,28 @@ pub struct Runtime {
     sequence: Cell<u64>,
     failed: Cell<bool>,
     worker: std::cell::OnceCell<async_channel::Sender<Work>>,
+    active_job: RefCell<std::sync::Weak<AtomicBool>>,
+    recovery: std::cell::OnceCell<async_channel::Sender<Work>>,
     resident: RefCell<Option<gio::ApplicationHoldGuard>>,
     clipboard: RefCell<Option<gio::ApplicationHoldGuard>>,
 }
 
 impl Runtime {
     pub fn submit(&self, job: Job) -> Result<()> {
-        self.worker
-            .get_or_init(worker)
+        // Tesseract consulta la cancelación entre palabras, no durante el análisis
+        // inicial. Una región urgente no debe esperar detrás del trabajo cancelado.
+        let busy = self
+            .active_job
+            .borrow()
+            .upgrade()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed));
+        let queue = if busy {
+            self.recovery.get_or_init(worker)
+        } else {
+            self.active_job.replace(Arc::downgrade(&job.cancel));
+            self.worker.get_or_init(worker)
+        };
+        queue
             .try_send(Work::Recognize(job))
             .map_err(|_| anyhow::anyhow!("OCR ocupado, vuelve a intentarlo"))
     }
@@ -111,6 +125,9 @@ impl Runtime {
     pub fn finish(&self, id: u64) {
         if self.active.get() == Some(id) {
             self.active.set(None);
+            if let Some(worker) = self.recovery.get() {
+                let _ = worker.try_send(Work::Release);
+            }
             if self.resident.borrow().is_none()
                 && let Some(worker) = self.worker.get()
             {

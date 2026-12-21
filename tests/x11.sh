@@ -35,6 +35,10 @@ check() {
 ready() {
     timeout 12 xdotool search --sync --onlyvisible --name '^TextLens .*Selecci' >/dev/null
 }
+copied() {
+    timeout 6 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
+    check "$1"
+}
 snapshot() {
     sleep .15
     gm import -window root -depth 8 "rgb:$XDG_CONFIG_HOME/$1"
@@ -76,13 +80,24 @@ check $'world\nHola mundo'
 "$bin" capture --quick
 sleep .5
 drag 0 1 309 88
-timeout 12 bash -c 'until [[ $(xdotool getactivewindow getwindowname 2>/dev/null) == sh ]]; do sleep .1; done'
-check $'Hello world\nHola mundo'
+copied $'Hello world\nHola mundo'
 "$bin" capture --profile accurate
 timeout 8 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
 xdotool key Escape
 sleep 1
 check $'Hello world\nHola mundo'
+# Las acciones enviadas desde el primer frame no deben perderse mientras llega el OCR.
+"$bin" capture --profile accurate
+timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
+xdotool mousemove "$((X+40))" "$((Y+23))" click 1 key ctrl+c
+copied 'Hello world'
+"$bin" capture --profile accurate
+timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
+xdotool key r
+timeout 3 xdotool search --sync --onlyvisible --name '^TextLens .*Regi' >/dev/null
+drag 0 1 309 88
+xdotool key ctrl+shift+c
+copied $'Hello world\nHola mundo'
 gm convert -size 700x300 xc:white -font /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
     -pointsize 40 -fill black -draw 'text 80,120 "Hola mundo Hello world"' "$XDG_CONFIG_HOME/sample.png"
 "$bin" open "$XDG_CONFIG_HOME/sample.png"
