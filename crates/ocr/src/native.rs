@@ -1,3 +1,4 @@
+use super::screen::{self, Word};
 use super::{OcrEngine, OcrError, Preprocessing, Profile, languages, prepare};
 use image::RgbImage;
 use std::{
@@ -134,7 +135,7 @@ impl OcrEngine for Tesseract {
             } else if status != 0 {
                 Err(OcrError::Failed)
             } else {
-                Ok(self.extract(map))
+                Ok(self.extract(map, (profile != Profile::Code).then_some(frame)))
             };
             api::TessBaseAPIClear(self.0);
             api::TessBaseAPIClearAdaptiveClassifier(self.0);
@@ -152,8 +153,9 @@ const WORD: api::TessPageIteratorLevel = api::TessPageIteratorLevel_RIL_WORD;
 const SYMBOL: api::TessPageIteratorLevel = api::TessPageIteratorLevel_RIL_SYMBOL;
 
 impl Tesseract {
-    fn extract(&mut self, map: Transform) -> Vec<Unit> {
+    fn extract(&mut self, map: Transform, screen: Option<&RgbImage>) -> Vec<Unit> {
         let mut units = vec![];
+        let mut words = vec![];
         let mut path = Path::default();
         // El iterador de página es prestado por el de resultados. Ninguno
         // sobrevive a esta lectura exclusiva del resultado de Recognize.
@@ -205,6 +207,8 @@ impl Tesseract {
                     && let Some(word) = fallback.take()
                 {
                     // No dividas un grafema compuesto ni inventes límites de caracteres.
+                    let bounds = word.bounds;
+                    let confidence = word.confidence;
                     let mut graphemes = word.text.graphemes(true);
                     if !units[start..]
                         .iter()
@@ -214,12 +218,23 @@ impl Tesseract {
                         units.truncate(start);
                         units.push(word);
                     }
+                    if screen.is_some() {
+                        words.push(Word {
+                            range: start..units.len(),
+                            bounds,
+                            confidence,
+                            line: path.line,
+                        });
+                    }
                 }
                 if api::TessResultIteratorNext(it, SYMBOL) == 0 {
                     break;
                 }
             }
             api::TessResultIteratorDelete(it);
+        }
+        if let Some(frame) = screen {
+            screen::clean(frame, &words, &mut units);
         }
         units
     }

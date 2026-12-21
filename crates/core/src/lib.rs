@@ -87,7 +87,7 @@ impl Transform {
     }
 }
 
-/// Identificadores consecutivos en orden de lectura, no en orden geométrico.
+/// Identificadores en orden de lectura. Las palabras descartadas dejan huecos.
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Path {
     pub block: usize,

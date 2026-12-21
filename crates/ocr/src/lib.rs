@@ -1,6 +1,7 @@
 //! Reconocimiento local. Cada hilo conserva su propia instancia de Tesseract.
 
 mod native;
+mod screen;
 use image::{GrayImage, RgbImage, imageops};
 pub use native::{Tesseract, version};
 use serde::{Deserialize, Serialize};

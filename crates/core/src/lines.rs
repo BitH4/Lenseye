@@ -15,10 +15,11 @@ pub(super) fn runs(units: &[Unit]) -> Vec<Run> {
             let a = run.bounds;
             let b = unit.bounds;
             let gap = (b.x - a.x - a.w).max(a.x - b.x - b.w);
-            // Una fila OCR puede incluir varios botones o columnas sin relación.
+            // Una fila OCR puede incluir controles descartados o columnas sin relación.
             if prev.block == unit.path.block
                 && prev.line == unit.path.line
                 && prev.paragraph == unit.path.paragraph
+                && prev.word.abs_diff(unit.path.word) <= 1
                 && gap <= 1.5 * a.h.max(b.h)
             {
                 run.bounds = a.union(b);
