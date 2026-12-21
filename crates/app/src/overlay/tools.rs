@@ -71,6 +71,7 @@ impl Overlay {
     }
 
     fn panel(&self) -> gtk::Box {
+        self.help.set_active(false);
         let bar = &self.tools.bar;
         while let Some(child) = bar.first_child() {
             bar.remove(&child)
@@ -284,6 +285,13 @@ impl Overlay {
             #[upgrade_or]
             glib::Propagation::Proceed,
             move |_, key, _, state| {
+                let action = ui
+                    .keys
+                    .get(&(key.to_lower(), state & crate::shortcuts::MODS))
+                    .copied();
+                if ui.handle_help(action, key) {
+                    return glib::Propagation::Stop;
+                }
                 let ctrl = state.contains(ModifierType::CONTROL_MASK);
                 let search = ui.tools.search.is_mapped();
                 match key.to_lower() {

@@ -51,7 +51,11 @@ exit_capture() {
 }
 snapshot() {
     sleep .15
-    gm import -window root -depth 8 "rgb:$XDG_CONFIG_HOME/$1"
+    gm import -window root -depth 8 "ppm:$XDG_CONFIG_HOME/$1"
+}
+same_frame() {
+    # Al recomponer transparencias, Cairo puede redondear un canal en ±1/255.
+    gm compare -metric PAE -maximum-error 0.004 "$XDG_CONFIG_HOME/$1" "$XDG_CONFIG_HOME/$2" >/dev/null
 }
 mkdir -p "$XDG_CONFIG_HOME/textlens"
 printf '[general]\nclose_after_copy=true\n[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/textlens/config.toml"
@@ -73,9 +77,21 @@ cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/hover"
 xdotool click 1
 snapshot selected
 if cmp -s "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/selected"; then exit 1; fi
+# El panel deja el foco y la selección en el lienzo. Esc solo cierra el panel.
+xdotool key F1
+snapshot help
+if cmp -s "$XDG_CONFIG_HOME/selected" "$XDG_CONFIG_HOME/help"; then exit 1; fi
+xdotool key Escape
+snapshot dismissed
+same_frame selected dismissed
+xdotool mousemove "$((1024-70*${GDK_SCALE:-1}))" "$((30*${GDK_SCALE:-1}))" click 1 mousemove 460 345
+snapshot button
+same_frame help button
+xdotool key Escape ctrl+c
+kept 'Hello world'
 xdotool mousemove "$((X+360))" "$((Y+140))" click 1
 snapshot cleared
-cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/cleared"
+same_frame blank cleared
 xdotool mousemove "$((X+40))" "$((Y+23))" click 1 mousemove "$((X+40))" "$((Y+63))"
 xdotool key ctrl+c
 kept 'Hello world'
@@ -101,7 +117,7 @@ xdotool key Escape
 sleep 1
 check $'Hello world\nHola mundo'
 # Las acciones enviadas desde el primer frame no deben perderse mientras llega el OCR.
-"$bin" capture --profile accurate
+"$bin" capture
 timeout 5 xdotool search --sync --onlyvisible --name '^TextLens' >/dev/null
 xdotool mousemove "$((X+40))" "$((Y+23))" click 1 key ctrl+c
 kept 'Hello world'

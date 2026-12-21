@@ -18,6 +18,7 @@ use textlens_capture::{Area, Frame};
 use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
 use textlens_ocr::Profile;
 
+mod help;
 mod scan;
 mod tools;
 use scan::Scan;
@@ -64,6 +65,7 @@ pub struct Overlay {
     canvas: gtk::DrawingArea,
     status: gtk::Label,
     scan: Option<Scan>,
+    help: gtk::ToggleButton,
     tools: Tools,
     keys: LocalKeys,
     pixels: Arc<RgbImage>,
@@ -132,6 +134,7 @@ impl Overlay {
         }
         layer.add_overlay(&status);
         let tools = Tools::new(&layer);
+        let help = help::install(&layer, &request.config.keys);
         window.set_child(Some(&layer));
         let Ok(keys) = shortcuts::local(&request.config.keys) else {
             runtime.finish(id);
@@ -143,6 +146,7 @@ impl Overlay {
             window: window.downgrade(),
             canvas,
             scan,
+            help,
             status,
             tools,
             pixels,
@@ -497,6 +501,7 @@ impl Overlay {
     }
 
     fn press(&self, p: Point, count: i32, state: gdk::ModifierType) {
+        self.help.set_active(false);
         if self.phase.get() == Phase::Recognizing {
             self.pending.set(Some(Pending::Pointer {
                 origin: p,
@@ -590,6 +595,9 @@ impl Overlay {
             key.to_lower()
         };
         let action = self.keys.get(&(key, state & shortcuts::MODS)).copied();
+        if self.handle_help(action, key) {
+            return;
+        }
         if action == Some(Local::Cancel) || key == Key::Escape {
             if self.tools.visible() {
                 self.dismiss();
@@ -598,11 +606,6 @@ impl Overlay {
             if let Some(window) = self.window.upgrade() {
                 window.close()
             }
-            return;
-        }
-        if action == Some(Local::Help) {
-            let k = &self.request.config.keys;
-            self.message(&format!("Clic: frase · Arrastra: selección parcial · Doble clic: palabra · Triple: línea · Alt: rectángulo\n{}: todo · {}: copiar · {}: buscar · {}: editar\n{}: región precisa · {}: QR o barras · Clic derecho: formatos · {}: cerrar",k.select_all,k.copy,k.search,k.edit,k.refine,k.barcode,k.cancel));
             return;
         }
         if self.phase.get() == Phase::Recognizing {
@@ -663,6 +666,18 @@ impl Overlay {
             _ => return,
         }
         self.canvas.queue_draw();
+    }
+
+    fn handle_help(&self, action: Option<Local>, key: gdk::Key) -> bool {
+        if action == Some(Local::Help) {
+            self.help.set_active(!self.help.is_active());
+            return true;
+        }
+        if self.help.is_active() && (action == Some(Local::Cancel) || key == gdk::Key::Escape) {
+            self.help.set_active(false);
+            return true;
+        }
+        false
     }
 
     fn draw(&self, ctx: &gtk::cairo::Context) {
