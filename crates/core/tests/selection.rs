@@ -97,3 +97,61 @@ fn split_distant_controls_on_same_ocr_line() {
     let band = area.highlights(&doc).next().unwrap();
     assert_eq!((band.x, band.w), (20., 10.));
 }
+
+#[test]
+fn smart_copy_respects_code_and_resumes_prose_after_closing_fence() {
+    let rows = [
+        "```sh",
+        "# comentario",
+        "cat << 'EOF' > out",
+        "uno",
+        "dos",
+        "EOF",
+        "",
+        "sort out | uniq",
+        "```",
+        "Una frase",
+        "en dos líneas",
+    ];
+    let doc = Document::new(
+        rows.iter()
+            .enumerate()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(line, s)| Unit {
+                text: s.to_string(),
+                bounds: Rect {
+                    x: 20.,
+                    y: line as f64 * 22.,
+                    w: 80.,
+                    h: 14.,
+                },
+                path: Path {
+                    line,
+                    word: line,
+                    ..Path::default()
+                },
+                confidence: 95.,
+                spaces_before: 0,
+            })
+            .collect(),
+    );
+    assert_eq!(
+        doc.all().text(&doc, CopyFormat::Smart),
+        rows.join("\n").replace("frase\nen", "frase en")
+    );
+    assert_eq!(
+        Selection::range(1, 3).text(&doc, CopyFormat::Smart),
+        "# comentario\ncat << 'EOF' > out\nuno"
+    );
+    assert!(!doc.all().text(&doc, CopyFormat::SingleLine).contains('\n'));
+}
+
+#[test]
+fn tall_ocr_outlier_cannot_bridge_menu_gap() {
+    let mut units = sample().units()[..3].to_vec();
+    units[0].bounds.h = 40.;
+    units[2].bounds.x = 61.;
+    units[2].path.word = 2;
+    let doc = Document::new(units);
+    assert_eq!(doc.phrase(1), Selection::range(0, 1));
+}

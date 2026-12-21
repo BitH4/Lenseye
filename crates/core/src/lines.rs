@@ -9,28 +9,42 @@ pub(super) struct Run {
 
 pub(super) fn runs(units: &[Unit]) -> Vec<Run> {
     let mut result = Vec::<Run>::new();
-    for (i, unit) in units.iter().enumerate() {
-        if let Some(run) = result.last_mut() {
-            let prev = units[i - 1].path;
-            let a = run.bounds;
-            let b = unit.bounds;
-            let gap = (b.x - a.x - a.w).max(a.x - b.x - b.w);
-            // Una fila OCR puede incluir controles descartados o columnas sin relación.
-            if prev.block == unit.path.block
-                && prev.line == unit.path.line
-                && prev.paragraph == unit.path.paragraph
-                && prev.word.abs_diff(unit.path.word) <= 1
-                && gap <= 1.5 * a.h.max(b.h)
-            {
-                run.bounds = a.union(b);
-                run.indices.end = i + 1;
-                continue;
+    let mut heights = Vec::new();
+    let mut start = 0;
+    for line in units.chunk_by(|a, b| a.path.line == b.path.line) {
+        // Un glifo diminuto (`) o una caja espuria muy alta no deben decidir
+        // por sí solos dónde termina una frase.
+        heights.clear();
+        heights.extend(line.iter().map(|u| u.bounds.h));
+        let typical = *heights
+            .select_nth_unstable_by(line.len() / 2, f64::total_cmp)
+            .1;
+        for (offset, unit) in line.iter().enumerate() {
+            let i = start + offset;
+            if let Some(run) = result.last_mut() {
+                let prev = units[i - 1].path;
+                let a = run.bounds;
+                let b = unit.bounds;
+                let gap = (b.x - a.x - a.w).max(a.x - b.x - b.w);
+                // Una fila OCR puede incluir controles descartados o columnas sin relación.
+                if prev.block == unit.path.block
+                    && prev.line == unit.path.line
+                    && prev.paragraph == unit.path.paragraph
+                    && prev.word.abs_diff(unit.path.word) <= 1
+                    && (gap <= 1.65 * a.h.max(b.h).max(typical).min(1.15 * typical)
+                        || (prev.word == unit.path.word && unit.text == "`" && gap <= 2.5 * b.w))
+                {
+                    run.bounds = a.union(b);
+                    run.indices.end = i + 1;
+                    continue;
+                }
             }
+            result.push(Run {
+                indices: i..i + 1,
+                bounds: unit.bounds,
+            });
         }
-        result.push(Run {
-            indices: i..i + 1,
-            bounds: unit.bounds,
-        });
+        start += line.len();
     }
     result
 }

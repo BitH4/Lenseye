@@ -2,6 +2,7 @@
 
 mod glyphs;
 mod native;
+mod punctuation;
 mod screen;
 use image::{GrayImage, RgbImage, imageops};
 use lenseye_core::{Document, Rect, Transform};

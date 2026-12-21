@@ -145,6 +145,7 @@ impl OcrEngine for Tesseract {
         let start = Instant::now();
         let mut units = result?;
         super::glyphs::refine(&gray, map, &mut units);
+        super::punctuation::refine(&gray, map, &mut units);
         let doc = Document::new(units);
         tracing::info!(us = start.elapsed().as_micros(), "índice espacial");
         Ok(doc)

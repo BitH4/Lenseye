@@ -89,17 +89,41 @@ impl Selection {
                 pitch = widths.select_nth_unstable_by(mid, f64::total_cmp).1.max(1.);
             }
         }
+        let mut line_start = 0;
+        let mut fenced = false;
+        let mut line_y = None;
+        let mut spacing = None;
         for unit in self.iter(doc) {
             let new_line = previous.is_none_or(|p| p.path.line != unit.path.line);
             if let Some(p) = previous {
                 if new_line {
+                    let line = text[line_start..].trim_start();
+                    let fence = line.starts_with("```");
+                    if fence {
+                        fenced = !fenced;
+                    }
                     let join = format == CopyFormat::SingleLine
                         || (format == CopyFormat::Smart
+                            && !fenced
+                            && !fence
+                            && !technical(line)
                             && p.path.block == unit.path.block
                             && p.path.paragraph == unit.path.paragraph
                             && !p.text.ends_with(['.', '!', '?', ':', ';', '-'])
                             && unit.text.starts_with(char::is_lowercase));
                     text.push(if join { ' ' } else { '\n' });
+                    if fenced
+                        && !fence
+                        && matches!(format, CopyFormat::Smart | CopyFormat::Code)
+                        && let Some(y) = line_y
+                    {
+                        let pitch = spacing.get_or_insert_with(|| line_spacing(self.iter(doc)));
+                        let delta = unit.bounds.center().1 - y;
+                        if (1.7..2.3).contains(&(delta / *pitch)) {
+                            text.push('\n');
+                        }
+                    }
+                    line_start = text.len();
                 } else if p.path.word != unit.path.word {
                     let gap = unit.bounds.x - p.bounds.x - p.bounds.w;
                     match format {
@@ -120,6 +144,9 @@ impl Selection {
                     }
                 }
             }
+            if new_line {
+                line_y = Some(unit.bounds.center().1);
+            }
             if new_line && format == CopyFormat::Code {
                 spaces(&mut text, ((unit.bounds.x - left) / pitch).round() as usize);
             }
@@ -128,6 +155,37 @@ impl Selection {
         }
         text
     }
+}
+
+// Un comentario o una tubería no deben absorber el siguiente comando aunque
+// la selección empiece en medio del bloque y falte el delimitador Markdown.
+fn technical(line: &str) -> bool {
+    line.starts_with('#')
+        || line.contains(" | ")
+        || line.contains(" > ")
+        || line.contains(" << ")
+        || line.ends_with('\\')
+}
+
+fn line_spacing<'a>(units: impl Iterator<Item = &'a Unit>) -> f64 {
+    let mut previous = None;
+    let mut steps = Vec::new();
+    for u in units {
+        if previous.is_some_and(|(line, _)| line == u.path.line) {
+            continue;
+        }
+        let y = u.bounds.center().1;
+        if let Some((_, last)) = previous.replace((u.path.line, y))
+            && y > last
+        {
+            steps.push(y - last);
+        }
+    }
+    let mid = steps.len() / 2;
+    if steps.len() < 4 {
+        return f64::INFINITY;
+    }
+    *steps.select_nth_unstable_by(mid, f64::total_cmp).1
 }
 
 fn spaces(text: &mut String, n: usize) {

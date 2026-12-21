@@ -43,6 +43,23 @@ impl Word {
         }
         match symbols {
             [one] if one.text.chars().count() == 1 => {
+                // En una terminal los operadores ocupan su propia celda y pueden
+                // quedar a más de una altura de tinta de las palabras vecinas.
+                if (one.text == "#" && right < 2. && left.is_infinite())
+                    || (one.text == "|"
+                        && aspect < 0.3
+                        && left.max(right) < 1.8
+                        && [prev, next]
+                            .into_iter()
+                            .flatten()
+                            .all(|w| r.h < 1.7 * w.bounds.h))
+                    || (matches!(one.text.as_str(), "<" | ">" | "=" | "+" | "*")
+                        && left.max(right) <= 2.5
+                        && left.min(right) <= 1.6
+                        && aspect < 1.4)
+                {
+                    return false;
+                }
                 // La confianza por símbolo puede superar el 95 % incluso en iconos.
                 // Se contrasta la de palabra con el hueco y la altura de sus vecinos.
                 let sign = !one.text.starts_with(char::is_alphanumeric);
@@ -66,6 +83,17 @@ impl Word {
                     || separator
                     || label_icon
             }
+            [a, b]
+                if left > 1.3
+                    && right < 1.2
+                    && self.confidence < 70.
+                    && aspect < 1.5
+                    && a.text == "["
+                    && !b.text.starts_with(char::is_alphanumeric)
+                    && b.text != "]" =>
+            {
+                true
+            }
             [a, b] if isolated && a.text == b.text => {
                 // Algunos pictogramas cuadrados producen dos cifras superpuestas.
                 a.bounds.w + b.bounds.w > r.w * 1.3
@@ -75,10 +103,47 @@ impl Word {
     }
 }
 
+// En una barra de navegación se repite el patrón «hueco, pictograma, etiqueta».
+// Un solo signo junto a texto también podría ser un operador o una viñeta.
+fn icon_label(words: &[Word], i: usize, units: &[Unit]) -> bool {
+    let icon = &words[i];
+    let Some(label) = words.get(i + 1) else {
+        return false;
+    };
+    let r = icon.bounds;
+    let symbols = &units[icon.range.clone()];
+    icon.range.len() <= 3
+        && label.range.len() >= 3
+        && units[label.range.start]
+            .text
+            .starts_with(char::is_alphabetic)
+        && (0.3..=1.8).contains(&(r.w / r.h))
+        && (0.25..=1.8).contains(&icon.gap(label))
+        && words[..i].last().is_none_or(|w| icon.gap(w) > 1.3)
+        && symbols
+            .iter()
+            .any(|u| u.text.contains(|c: char| !c.is_alphanumeric()))
+        && !(symbols.len() == 1 && matches!(symbols[0].text.as_str(), "#" | ">" | "<"))
+        && !matches!(symbols, [a,b] if a.text == "[" && b.text == "]")
+}
+
 pub(super) fn clean(frame: &RgbImage, words: &[Word], units: &mut Vec<Unit>) {
+    let mut icons = vec![false; words.len()];
+    let mut first = None;
+    for (i, word) in words.iter().enumerate() {
+        if i == 0 || words[i - 1].line != word.line {
+            first = None;
+        }
+        if icon_label(words, i, units)
+            && let Some(other) = first.replace(i)
+        {
+            icons[other] = true;
+            icons[i] = true;
+        }
+    }
     for (i, word) in words.iter().enumerate() {
         let symbols = &mut units[word.range.clone()];
-        if word.graphic(symbols, words[..i].last(), words.get(i + 1), frame) {
+        if icons[i] || word.graphic(symbols, words[..i].last(), words.get(i + 1), frame) {
             for s in symbols {
                 s.text.clear();
             }
@@ -206,6 +271,56 @@ mod tests {
         assert_eq!(doc.all().text(&doc, CopyFormat::Raw), "OFF 95%");
         assert_eq!(doc.all().highlights(&doc).count(), 2);
         assert_eq!(doc.phrase(0).text(&doc, CopyFormat::Raw), "OFF");
+    }
+
+    #[test]
+    fn menu_icons_are_not_part_of_neighboring_labels() {
+        let doc = document(
+            &RgbImage::new(480, 40),
+            &[
+                ("[1", 0., 18., 15., 90.),
+                ("Wiki", 28., 29., 12., 92.),
+                ("©", 87., 16., 17., 81.),
+                ("Security", 117., 57., 32., 89.),
+                ("and", 179., 24., 12., 97.),
+                ("quality", 210., 48., 16., 85.),
+                ("[~", 288., 17., 15., 85.),
+                ("Insights", 316., 57., 16., 92.),
+                ("Settings", 405., 58., 16., 90.),
+            ],
+        );
+        assert_eq!(
+            doc.all().text(&doc, CopyFormat::Smart),
+            "Wiki Security and quality Insights Settings"
+        );
+        assert_eq!(
+            doc.phrase(6).text(&doc, CopyFormat::Smart),
+            "Security and quality"
+        );
+        assert_eq!(doc.all().highlights(&doc).count(), 4);
+        for x in [8., 95., 295., 388.] {
+            assert_eq!(doc.hit((x, 6.), 4.), None);
+        }
+    }
+
+    #[test]
+    fn keep_shell_comments_and_redirects_in_wide_cells() {
+        let frame = RgbImage::new(280, 24);
+        let doc = document(
+            &frame,
+            &[("#", 0., 9., 12., 48.), ("Comentario", 20., 96., 12., 95.)],
+        );
+        assert_eq!(doc.all().text(&doc, CopyFormat::Raw), "# Comentario");
+        let doc = document(
+            &frame,
+            &[
+                ("'NAME'", 0., 54., 12., 97.),
+                (">", 68., 8., 8., 93.),
+                ("/tmp/test", 87., 84., 13., 98.),
+            ],
+        );
+        assert_eq!(doc.all().text(&doc, CopyFormat::Raw), "'NAME' > /tmp/test");
+        assert_eq!(doc.all().highlights(&doc).count(), 1);
     }
 
     #[test]

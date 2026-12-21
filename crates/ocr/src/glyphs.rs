@@ -6,7 +6,15 @@ pub(super) fn refine(gray: &GrayImage, map: Transform, units: &mut [Unit]) {
     for i in 0..units.len() {
         let unit = &units[i];
         let symbol = unit.text.as_str();
-        if !matches!(symbol, "o" | "é" | "6" | "g" | "1" | "A") {
+        if !matches!(symbol, "o" | "a" | "é" | "6" | "g" | "1" | "A" | "l") {
+            continue;
+        }
+        if symbol == "l"
+            && !(i >= 2
+                && units[i - 2].text == "-"
+                && units[i - 1].text.starts_with(char::is_alphabetic)
+                && units[i - 2].path.word == unit.path.word)
+        {
             continue;
         }
         if matches!(symbol, "1" | "A")
@@ -92,22 +100,42 @@ fn classify(rows: &[u64], w: usize, symbol: &str) -> Option<&'static str> {
     let sides = |row: u64| row & (center - 1) != 0 && row & center == 0 && row > center;
     let h = rows.len();
     match symbol {
-        "o" | "é" | "6" => {
+        "o" | "a" | "é" | "6" => {
             // Acento agudo separado y centro hueco: una «é» tiene barra horizontal.
             let gap = rows.iter().position(|&row| row == 0)?;
             let accent = &rows[..gap];
             let skip = rows[gap..].iter().position(|&r| r != 0)?;
             let body = &rows[gap + skip..];
             let n = body.len();
-            ((2..=h / 3).contains(&gap)
+            let acute = (2..=h / 3).contains(&gap)
                 && n >= 6
                 && n * 2 >= h
                 && accent[0].trailing_zeros() > accent[gap - 1].trailing_zeros()
-                && accent.iter().all(|r| r.count_ones() as usize <= w / 2)
+                && accent.iter().all(|r| r.count_ones() as usize <= w / 2);
+            if symbol == "a" {
+                return (acute
+                    && body[0] & center != 0
+                    && body[n / 3..=n * 2 / 3].iter().any(|r| r & center != 0)
+                    && body[n * 2 / 3..].iter().copied().any(sides))
+                .then_some("á");
+            }
+            (acute
                 && body[n / 3..=n * 2 / 3].iter().copied().all(sides)
                 && body[0] & center != 0
                 && body[n - 1] & center != 0)
                 .then_some("ó")
+        }
+        "l" => {
+            // Un «1» monoespaciado tiene bandera izquierda y una base bilateral.
+            let stem = rows[h / 3..h * 2 / 3].iter().fold(0, |a, b| a | b);
+            let base = rows[h - 1];
+            (stem & center != 0
+                && stem.count_ones() as usize <= w / 2
+                && rows[0].trailing_zeros() + 2 <= stem.trailing_zeros()
+                && base.trailing_zeros() + 2 <= stem.trailing_zeros()
+                && base.leading_zeros() + 2 <= stem.leading_zeros()
+                && base.count_ones() as usize * 4 >= w * 3)
+                .then_some("1")
         }
         "g" => {
             // El descendente de «q» es un asta derecha, no el gancho de «g».
@@ -144,6 +172,15 @@ mod tests {
     use lenseye_core::Path;
 
     #[test]
+    fn distinguish_digit_and_lowercase_l_by_their_base() {
+        assert_eq!(
+            classify(&[15, 15, 12, 12, 12, 12, 12, 63], 6, "l"),
+            Some("1")
+        );
+        assert_eq!(classify(&[15, 15, 12, 12, 12, 12, 12, 56], 6, "l"), None);
+    }
+
+    #[test]
     fn verify_pixels_in_scaled_region() {
         let map = Transform {
             origin: (110., 55.),
@@ -158,6 +195,8 @@ mod tests {
         for (rows, read, expected) in [
             (acute, "é", "ó"),
             (acute, "o", "ó"),
+            ([8, 4, 0, 30, 32, 62, 33, 33, 49, 46], "a", "á"),
+            ([0, 0, 0, 30, 32, 62, 33, 33, 49, 46], "a", "a"),
             (e, "é", "é"),
             (q, "g", "q"),
             (g, "g", "g"),
