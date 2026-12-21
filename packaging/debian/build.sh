@@ -18,6 +18,7 @@ install -Dm644 packaging/desktop/io.github.lenseye.Lenseye.desktop \
 install -Dm644 packaging/desktop/lenseye.svg \
     "$stage/usr/share/icons/hicolor/scalable/apps/io.github.lenseye.Lenseye.svg"
 install -Dm644 packaging/desktop/lenseye.service "$stage/usr/lib/systemd/user/lenseye.service"
+install -Dm644 LICENSE "$stage/usr/share/doc/lenseye/copyright"
 mkdir -p "$stage/usr/share/bash-completion/completions" "$stage/usr/share/zsh/site-functions" "$stage/usr/share/man/man1"
 "$bin" completions bash > "$stage/usr/share/bash-completion/completions/lenseye"
 "$bin" completions zsh > "$stage/usr/share/zsh/site-functions/_lenseye"
