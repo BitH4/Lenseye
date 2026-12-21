@@ -143,7 +143,9 @@ impl OcrEngine for Tesseract {
         };
         tracing::info!(ms = start.elapsed().as_millis(), "OCR");
         let start = Instant::now();
-        let doc = Document::new(result?);
+        let mut units = result?;
+        super::glyphs::refine(&gray, map, &mut units);
+        let doc = Document::new(units);
         tracing::info!(us = start.elapsed().as_micros(), "índice espacial");
         Ok(doc)
     }

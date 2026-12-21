@@ -1,5 +1,6 @@
 //! Reconocimiento local. Cada hilo conserva su propia instancia de Tesseract.
 
+mod glyphs;
 mod native;
 mod screen;
 use image::{GrayImage, RgbImage, imageops};
