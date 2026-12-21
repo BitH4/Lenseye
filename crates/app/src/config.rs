@@ -46,11 +46,25 @@ settings!(Ocr {
     profile: Profile = Profile::Balanced,
     preprocessing: textlens_ocr::Preprocessing = textlens_ocr::Preprocessing::Auto
 });
-settings!(Selection {
-    mode: String = "text".into(),
-    hover_highlight: bool = true,
-    copy_format: CopyFormat = CopyFormat::Smart
-});
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Selection {
+    pub mode: String,
+    pub copy_format: CopyFormat,
+    // Acepta configuraciones antiguas sin volver a activar el resaltado al pasar.
+    #[serde(rename = "hover_highlight", skip_serializing)]
+    _legacy_hover: Option<bool>,
+}
+
+impl Default for Selection {
+    fn default() -> Self {
+        Self {
+            mode: "text".into(),
+            copy_format: CopyFormat::Smart,
+            _legacy_hover: None,
+        }
+    }
+}
 settings!(Appearance {
     selection_color: String = "#78ed9c".into(),
     selection_opacity: f64 = 0.35,
@@ -207,6 +221,8 @@ fn validate_config() {
         .validate()
         .unwrap();
     assert!(toml::from_str::<Config>("[general]\nstrict_privcy=false").is_err());
+    let old = toml::from_str::<Config>("[selection]\nhover_highlight=true").unwrap();
+    assert!(!toml::to_string(&old).unwrap().contains("hover_highlight"));
     assert!(
         toml::from_str::<Config>("[appearance]\nselection_opacity=1.5")
             .unwrap()

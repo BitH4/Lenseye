@@ -37,7 +37,7 @@ enum Phase {
 enum Drag {
     Region(Point),
     Rectangle(Point),
-    Text,
+    Text { anchor: usize, origin: Point },
 }
 
 struct Pixels(Arc<RgbImage>);
@@ -64,7 +64,6 @@ pub struct Overlay {
     document: RefCell<Document>,
     selection: RefCell<Selection>,
     drag: Cell<Option<Drag>>,
-    hover: Cell<Option<usize>>,
     region: Cell<Option<Rect>>,
 }
 
@@ -142,7 +141,6 @@ impl Overlay {
             document: RefCell::default(),
             selection: RefCell::default(),
             drag: Cell::new(None),
-            hover: Cell::new(None),
             region: Cell::new(None),
         });
         ui.bind(&window);
@@ -221,7 +219,7 @@ impl Overlay {
             self.message("Reconociendo texto…")
         }
         self.selection.replace(Selection::Empty);
-        self.hover.set(None);
+        self.drag.set(None);
         self.canvas.queue_draw();
         let (reply, rx) = async_channel::bounded(1);
         let job = Job {
@@ -344,12 +342,25 @@ impl Overlay {
                 );
             }
         ));
-        // GestureClick puede detenerse al superar el umbral de arrastre.
+        click.connect_cancel(glib::clone!(
+            #[weak]
+            ui,
+            move |_, _| ui.drag.set(None)
+        ));
         let motion = gtk::EventControllerMotion::new();
         motion.connect_motion(glib::clone!(
             #[weak]
             ui,
-            move |_, x, y| ui.motion(ui.transform().inverse((x, y)))
+            move |controller, x, y| {
+                // Un cambio de foco puede consumir la liberación del botón.
+                if !controller
+                    .current_event_state()
+                    .contains(gdk::ModifierType::BUTTON1_MASK)
+                {
+                    ui.drag.set(None);
+                }
+                ui.motion(ui.transform().inverse((x, y)))
+            }
         ));
         click.connect_released(glib::clone!(
             #[weak]
@@ -395,6 +406,7 @@ impl Overlay {
             scan.hide()
         }
         self.dismiss();
+        self.drag.set(None);
         if self.phase.get() == Phase::Region {
             self.drag.set(Some(Drag::Region(p)));
             return;
@@ -408,16 +420,23 @@ impl Overlay {
             || self.request.config.selection.mode == "rectangle"
         {
             self.drag.set(Some(Drag::Rectangle(p)));
-        } else if let Some(i) = doc.hit(p, 14.) {
+        } else if let Some(i) = doc.hit(p, 4.) {
             *selection = if count >= 2 {
                 doc.group(i, count >= 3)
             } else if state.contains(gdk::ModifierType::SHIFT_MASK) {
                 selection.extend(i)
             } else {
-                Selection::range(i, i)
+                doc.phrase(i)
             };
             if count == 1 {
-                self.drag.set(Some(Drag::Text))
+                let anchor = if state.contains(gdk::ModifierType::SHIFT_MASK)
+                    && let Selection::Range { anchor, .. } = *selection
+                {
+                    anchor
+                } else {
+                    i
+                };
+                self.drag.set(Some(Drag::Text { anchor, origin: p }))
             }
         } else {
             *selection = Selection::Empty
@@ -434,10 +453,12 @@ impl Overlay {
                 self.selection
                     .replace(Selection::Rectangle(Rect::between(a, p)));
             }
-            Some(Drag::Text) => {
+            Some(Drag::Text { anchor, origin }) => {
+                if (p.0 - origin.0).hypot(p.1 - origin.1) * self.transform().scale < 3. {
+                    return;
+                }
                 if let Some(i) = hit.or_else(|| doc.hit(p, 36.)) {
-                    let next = self.selection.borrow().extend(i);
-                    self.selection.replace(next);
+                    self.selection.replace(Selection::range(anchor, i));
                 }
             }
             None => {
@@ -449,9 +470,7 @@ impl Overlay {
                     } else {
                         "default"
                     }));
-                if self.hover.replace(hit) == hit {
-                    return;
-                }
+                return;
             }
         }
         self.canvas.queue_draw();
@@ -477,7 +496,7 @@ impl Overlay {
         }
         if action == Some(Local::Help) {
             let k = &self.request.config.keys;
-            self.message(&format!("Arrastra: seleccionar · Doble clic: palabra · Triple: línea · Alt: rectángulo\n{}: todo · {}: copiar · {}: buscar · {}: editar\n{}: región precisa · {}: QR o barras · Clic derecho: formatos · {}: cerrar",k.select_all,k.copy,k.search,k.edit,k.refine,k.barcode,k.cancel));
+            self.message(&format!("Clic: frase · Arrastra: selección parcial · Doble clic: palabra · Triple: línea · Alt: rectángulo\n{}: todo · {}: copiar · {}: buscar · {}: editar\n{}: región precisa · {}: QR o barras · Clic derecho: formatos · {}: cerrar",k.select_all,k.copy,k.search,k.edit,k.refine,k.barcode,k.cancel));
             return;
         }
         if self.phase.get() != Phase::Interactive {
@@ -500,6 +519,8 @@ impl Overlay {
             Some(Local::Accept) => self.copy(false, true),
             Some(Local::Refine) => {
                 self.phase.set(Phase::Region);
+                self.selection.replace(Selection::Empty);
+                self.drag.set(None);
                 self.region.set(None);
                 self.guide("Selecciona una región para reconocer con mayor precisión");
             }
@@ -532,41 +553,42 @@ impl Overlay {
         let map = self.transform();
         let appearance = &self.request.config.appearance;
         let color = gdk::RGBA::parse(&appearance.selection_color).unwrap_or(gdk::RGBA::BLUE);
-        let paint = |r: Rect, alpha: f64| {
+        let add = |r: Rect| {
             let r = map.map(r);
-            ctx.set_source_rgba(
-                color.red().into(),
-                color.green().into(),
-                color.blue().into(),
-                alpha,
+            ctx.rectangle(
+                r.x.floor(),
+                r.y.floor(),
+                (r.x + r.w).ceil() - r.x.floor(),
+                (r.y + r.h).ceil() - r.y.floor(),
             );
-            ctx.rectangle(r.x, r.y, r.w, r.h);
-            let _ = ctx.fill();
         };
         if self.phase.get() == Phase::Region
             && let Some(r) = self.region.get()
         {
-            paint(r, 0.25)
+            add(r);
+            ctx.set_source_rgba(
+                color.red().into(),
+                color.green().into(),
+                color.blue().into(),
+                0.25,
+            );
+            let _ = ctx.fill();
         }
         let doc = self.document.borrow();
         for found in self.tools.matches.borrow().iter() {
-            for unit in found.iter(&doc) {
-                let r = map.map(unit.bounds);
-                ctx.set_source_rgba(1., 0.71, 0.08, 0.32);
-                ctx.rectangle(r.x, r.y, r.w, r.h);
-                let _ = ctx.fill();
-            }
+            found.highlights(&doc).for_each(add);
         }
-        if self.request.config.selection.hover_highlight
-            && let Some(i) = self.hover.get()
-        {
-            for unit in doc.group(i, false).iter(&doc) {
-                paint(unit.bounds, 0.13)
-            }
-        }
-        for unit in self.selection.borrow().iter(&doc) {
-            paint(unit.bounds, appearance.selection_opacity)
-        }
+        ctx.set_source_rgba(1., 0.71, 0.08, 0.32);
+        let _ = ctx.fill();
+        // Un solo relleno evita sumar opacidades donde coinciden dos cajas.
+        self.selection.borrow().highlights(&doc).for_each(add);
+        ctx.set_source_rgba(
+            color.red().into(),
+            color.green().into(),
+            color.blue().into(),
+            appearance.selection_opacity,
+        );
+        let _ = ctx.fill();
     }
 }
 

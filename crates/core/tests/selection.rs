@@ -68,3 +68,32 @@ fn fractional_negative_coordinates() {
     assert_eq!(t.inverse(t.map(rect).center()), rect.center());
     assert_eq!(Transform::fit((200., 100.), (300., 300.)).origin, (0., 75.));
 }
+
+#[test]
+fn one_band_per_phrase_even_in_reverse() {
+    let mut units = sample().units().to_vec();
+    units[1].bounds.y += 5.;
+    units[1].bounds.h -= 7.;
+    let doc = Document::new(units);
+    let phrase = doc.phrase(1);
+    assert_eq!(phrase, Selection::range(0, 2));
+    let bands: Vec<_> = Selection::range(3, 0).highlights(&doc).collect();
+    assert_eq!(bands.len(), 2);
+    assert_eq!((bands[0].x, bands[0].w), (0., 40.));
+    let partial = Selection::range(1, 1).highlights(&doc).next().unwrap();
+    assert_eq!((partial.y, partial.h), (bands[0].y, bands[0].h));
+    assert_eq!((partial.x, partial.w), (20., 10.));
+    assert_eq!(Selection::Empty.highlights(&doc).count(), 0);
+}
+
+#[test]
+fn split_distant_controls_on_same_ocr_line() {
+    let mut units = sample().units().to_vec();
+    units[2].bounds.x = 200.;
+    let doc = Document::new(units);
+    assert_eq!(doc.phrase(1), Selection::range(0, 1));
+    assert_eq!(doc.group(1, true).highlights(&doc).count(), 2);
+    let area = Selection::Rectangle(Rect::between((17., 10.), (45., 55.)));
+    let band = area.highlights(&doc).next().unwrap();
+    assert_eq!((band.x, band.w), (20., 10.));
+}

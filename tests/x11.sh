@@ -35,6 +35,12 @@ check() {
 ready() {
     timeout 12 xdotool search --sync --onlyvisible --name '^TextLens .*Selecci' >/dev/null
 }
+snapshot() {
+    sleep .15
+    gm import -window root -depth 8 "rgb:$XDG_CONFIG_HOME/$1"
+}
+mkdir -p "$XDG_CONFIG_HOME/textlens"
+printf '[selection]\nhover_highlight=true\n' > "$XDG_CONFIG_HOME/textlens/config.toml"
 "$bin" daemon &
 sleep .7
 [[ $("$bin" status) == residente ]]
@@ -43,6 +49,22 @@ grep -q 'Monitor' "$XDG_CONFIG_HOME/error"
 xdotool key Caps_Lock Num_Lock super+shift+t
 ready
 xdotool key Caps_Lock Num_Lock
+xdotool mousemove "$((X+360))" "$((Y+140))" click 1
+snapshot blank
+xdotool mousemove "$((X+40))" "$((Y+23))"
+snapshot hover
+cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/hover"
+xdotool click 1
+snapshot selected
+if cmp -s "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/selected"; then exit 1; fi
+xdotool mousemove "$((X+360))" "$((Y+140))" click 1
+snapshot cleared
+cmp "$XDG_CONFIG_HOME/blank" "$XDG_CONFIG_HOME/cleared"
+xdotool mousemove "$((X+40))" "$((Y+23))" click 1 mousemove "$((X+40))" "$((Y+63))"
+xdotool key ctrl+c
+check 'Hello world'
+"$bin" capture
+ready
 drag 8 23 93 23
 xdotool key ctrl+c
 check Hello

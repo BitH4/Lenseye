@@ -1,6 +1,7 @@
 //! Geometría y selección independientes del sistema gráfico y del motor OCR.
 
 mod detect;
+mod lines;
 mod selection;
 pub use detect::{Entity, identify};
 pub use selection::{CopyFormat, Selection};
@@ -40,6 +41,16 @@ impl Rect {
         let dx = x - x.clamp(self.x, self.x + self.w);
         let dy = y - y.clamp(self.y, self.y + self.h);
         dx * dx + 4. * dy * dy
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self::between(
+            (self.x.min(other.x), self.y.min(other.y)),
+            (
+                (self.x + self.w).max(other.x + other.w),
+                (self.y + self.h).max(other.y + other.h),
+            ),
+        )
     }
 }
 
@@ -99,6 +110,7 @@ pub struct Unit {
 pub struct Document {
     units: Vec<Unit>,
     rows: HashMap<i32, Vec<usize>>,
+    runs: Vec<lines::Run>,
 }
 
 const BAND: f64 = 24.;
@@ -113,7 +125,8 @@ impl Document {
                 rows.entry(row).or_default().push(i);
             }
         }
-        Self { units, rows }
+        let runs = lines::runs(&units);
+        Self { units, rows, runs }
     }
 
     pub fn units(&self) -> &[Unit] {
