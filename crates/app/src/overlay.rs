@@ -18,7 +18,9 @@ use textlens_capture::{Area, Frame};
 use textlens_core::{CopyFormat, Document, Point, Rect, Selection, Transform};
 use textlens_ocr::Profile;
 
+mod scan;
 mod tools;
+use scan::Scan;
 use tools::Tools;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -49,6 +51,7 @@ pub struct Overlay {
     window: glib::WeakRef<gtk::ApplicationWindow>,
     canvas: gtk::DrawingArea,
     status: gtk::Label,
+    scan: Option<Scan>,
     tools: Tools,
     keys: LocalKeys,
     pixels: Arc<RgbImage>,
@@ -99,11 +102,15 @@ impl Overlay {
             .focusable(true)
             .build();
         layer.add_overlay(&canvas);
+        let scan = (request.image.is_none()
+            && gtk::prelude::WidgetExt::display(&window).type_().name() == "GdkX11Display")
+            .then(|| Scan::new(&layer));
         let status = gtk::Label::builder()
             .halign(gtk::Align::Center)
             .valign(gtk::Align::End)
             .margin_bottom(32)
             .can_target(false)
+            .visible(false)
             .build();
         let css = gtk::CssProvider::new();
         css.load_from_data(&format!("window {{ background: {}; }} label {{ background: rgba(20,22,30,0.92); color: white; border-radius: 14px; padding: 8px 16px; }}",request.config.appearance.background_color));
@@ -122,6 +129,7 @@ impl Overlay {
             keys,
             window: window.downgrade(),
             canvas,
+            scan,
             status,
             tools,
             pixels,
@@ -168,15 +176,27 @@ impl Overlay {
         window.present();
         ui.canvas.grab_focus();
         if ui.request.region {
-            ui.message("Arrastra para seleccionar una región · Esc para cancelar");
+            ui.guide("Arrastra para seleccionar una región · Esc para cancelar");
         } else {
             ui.process(ui.request.config.ocr.profile);
         }
     }
 
     fn message(&self, text: &str) {
+        if let Some(scan) = &self.scan {
+            scan.hide()
+        }
         self.status.set_text(text);
         self.status.set_visible(!text.is_empty());
+    }
+
+    fn guide(&self, text: &str) {
+        if let Some(scan) = &self.scan {
+            self.status.set_visible(false);
+            scan.guide(text);
+        } else {
+            self.message(text)
+        }
     }
 
     fn transform(&self) -> Transform {
@@ -194,7 +214,12 @@ impl Overlay {
             window.set_title(Some("TextLens"))
         }
         self.phase.set(Phase::Processing);
-        self.message("Reconociendo texto…");
+        if let Some(scan) = &self.scan {
+            self.status.set_visible(false);
+            scan.begin();
+        } else {
+            self.message("Reconociendo texto…")
+        }
         self.selection.replace(Selection::Empty);
         self.hover.set(None);
         self.canvas.queue_draw();
@@ -226,11 +251,13 @@ impl Overlay {
                         "primera selección disponible"
                     );
                     ui.phase.set(Phase::Interactive);
-                    ui.message(if doc.units().is_empty() {
-                        "Sin texto · R para elegir otra región · Esc para salir"
+                    if doc.units().is_empty() {
+                        ui.message("Sin texto · R para elegir otra región · Esc para salir");
+                    } else if let Some(scan) = &ui.scan {
+                        scan.guide("Haz clic o arrastra para seleccionar texto");
                     } else {
-                        ""
-                    });
+                        ui.message("");
+                    }
                     ui.document.replace(doc);
                     if let Some(window) = ui.window.upgrade() {
                         window.set_title(Some("TextLens · Selección"))
@@ -278,6 +305,9 @@ impl Overlay {
         let ui = self.clone();
         window.connect_close_request(move |_| {
             ui.phase.set(Phase::Closed);
+            if let Some(scan) = &ui.scan {
+                scan.hide()
+            }
             ui.cancel.store(true, Ordering::Relaxed);
             ui.runtime.finish(ui.id);
             glib::Propagation::Proceed
@@ -359,6 +389,11 @@ impl Overlay {
     }
 
     fn press(&self, p: Point, count: i32, state: gdk::ModifierType) {
+        if self.phase.get() != Phase::Processing
+            && let Some(scan) = &self.scan
+        {
+            scan.hide()
+        }
         self.dismiss();
         if self.phase.get() == Phase::Region {
             self.drag.set(Some(Drag::Region(p)));
@@ -449,6 +484,9 @@ impl Overlay {
             return;
         }
         let shift = state.contains(gdk::ModifierType::SHIFT_MASK);
+        if let Some(scan) = &self.scan {
+            scan.hide()
+        }
         let doc = self.document.borrow();
         match action {
             Some(Local::Barcode) => self.read_code(),
@@ -463,7 +501,7 @@ impl Overlay {
             Some(Local::Refine) => {
                 self.phase.set(Phase::Region);
                 self.region.set(None);
-                self.message("Selecciona una región para reconocer con mayor precisión");
+                self.guide("Selecciona una región para reconocer con mayor precisión");
             }
             None if matches!(key, Key::Left | Key::Right | Key::Up | Key::Down)
                 && !doc.units().is_empty() =>
